@@ -1,0 +1,172 @@
+import { useState } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, ExternalLink, Calculator } from "lucide-react";
+import { WorkspaceShell } from "@/components/WorkspaceShell";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
+import {
+  READINESS_BUCKETS,
+  TITLE_INSTRUMENTS,
+  calculateAcquisitionCosts,
+  formatCurrency,
+  formatTimestamp,
+} from "@/lib/dekalb";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { toast } from "sonner";
+
+export const Route = createFileRoute("/workspace/properties/$propertyId")({
+  head: () => ({
+    meta: [
+      { title: "Property Detail — Royalty Estates" },
+      { name: "description", content: "DeKalb County residential property detail, title status, and acquisition cost calculator." },
+      { property: "og:title", content: "Property Detail — Royalty Estates" },
+      { property: "og:description", content: "DeKalb County residential property detail, title status, and acquisition cost calculator." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
+  component: PropertyDetailPage,
+});
+
+function PropertyDetailPage() {
+  const { propertyId } = Route.useParams();
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+
+  const { data: property, isLoading } = useQuery({
+    queryKey: ["property", propertyId],
+    enabled: !!user?.id,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("properties")
+        .select("*")
+        .eq("id", propertyId)
+        .maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+  });
+
+  const [asking, setAsking] = useState<string>("");
+  const [rehab, setRehab] = useState<string>("");
+  const [taxes, setTaxes] = useState<string>("");
+  const [closing, setClosing] = useState<string>("");
+
+  const effectiveAsking = asking !== "" ? Number(asking) : Number(property?.asking_price ?? 0);
+  const effectiveRehab = rehab !== "" ? Number(rehab) : Number(property?.estimated_rehab ?? 0);
+  const effectiveTaxes = taxes !== "" ? Number(taxes) : Number(property?.back_taxes ?? 0);
+  const effectiveClosing = closing !== "" ? Number(closing) : Number(property?.closing_costs ?? 0);
+
+  const calc = calculateAcquisitionCosts({
+    askingPrice: effectiveAsking,
+    estimatedRehab: effectiveRehab,
+    backTaxes: effectiveTaxes,
+    closingCosts: effectiveClosing,
+  });
+
+  async function saveCosts() {
+    if (!property || !calc.valid) {
+      toast.error(calc.error ?? "Invalid cost values.");
+      return;
+    }
+    const { error } = await supabase
+      .from("properties")
+      .update({
+        asking_price: effectiveAsking,
+        estimated_rehab: effectiveRehab,
+        back_taxes: effectiveTaxes,
+        closing_costs: effectiveClosing,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", property.id);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    toast.success("Acquisition cost numbers saved");
+    await queryClient.invalidateQueries({ queryKey: ["property", propertyId] });
+    await queryClient.invalidateQueries({ queryKey: ["properties"] });
+  }
+
+  return (
+    <WorkspaceShell>
+      <div className="mx-auto w-full max-w-4xl space-y-6 px-4 py-6 sm:px-6">
+        <Link to="/workspace/prime-index" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
+          <ArrowLeft className="h-3.5 w-3.5" /> Back to Prime Property Index
+        </Link>
+
+        {isLoading ? (
+          <p className="text-xs text-muted-foreground">Loading property...</p>
+        ) : !property ? (
+          <p className="text-xs text-muted-foreground">Property not found or requires owner sign-in.</p>
+        ) : (
+          <>
+            <div className="rounded-xl border border-border bg-card/80 p-5">
+              <h1 className="font-display text-xl font-semibold text-foreground">{property.address}</h1>
+              <p className="mt-1 font-mono text-xs text-muted-foreground">
+                Parcel {property.parcel_id} • {property.city}, {property.state} • {property.county}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2 text-xs">
+                <span className="rounded bg-accent px-2.5 py-1 text-accent-foreground">
+                  {READINESS_BUCKETS.find((b) => b.value === property.readiness_bucket)?.label}
+                </span>
+                <span className="rounded border border-border px-2.5 py-1 text-foreground">
+                  {TITLE_INSTRUMENTS.find((t) => t.value === property.title_instrument)?.label}
+                </span>
+                <span className="rounded border border-border px-2.5 py-1 text-muted-foreground">
+                  {property.acquisition_mode}
+                </span>
+              </div>
+              <div className="mt-4 flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
+                <span>Retrieved: {formatTimestamp(property.retrieved_at)}</span>
+                {property.source_url && (
+                  <a href={property.source_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-crown hover:underline">
+                    Official Source <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                )}
+              </div>
+            </div>
+
+            <section className="rounded-xl border border-border bg-card/80 p-5">
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <Calculator className="h-4 w-4 text-crown" />
+                Acquisition Cost Calculator
+              </h2>
+              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="space-y-1 text-xs">
+                  <span className="text-muted-foreground">Fixed Purchase Price ($)</span>
+                  <Input type="number" min="0" value={asking !== "" ? asking : String(property.asking_price ?? 0)} onChange={(e) => setAsking(e.target.value)} />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-muted-foreground">Estimated Rehab ($)</span>
+                  <Input type="number" min="0" value={rehab !== "" ? rehab : String(property.estimated_rehab ?? 0)} onChange={(e) => setRehab(e.target.value)} />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-muted-foreground">Back Taxes / FiFa Payoff ($)</span>
+                  <Input type="number" min="0" value={taxes !== "" ? taxes : String(property.back_taxes ?? 0)} onChange={(e) => setTaxes(e.target.value)} />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-muted-foreground">Closing &amp; Title Costs ($)</span>
+                  <Input type="number" min="0" value={closing !== "" ? closing : String(property.closing_costs ?? 0)} onChange={(e) => setClosing(e.target.value)} />
+                </label>
+              </div>
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-background/70 p-3.5">
+                <div>
+                  <p className="text-[11px] uppercase tracking-wider text-muted-foreground">Total All-In Acquisition Cost</p>
+                  <p className="font-mono text-lg font-semibold text-crown">
+                    {calc.valid ? formatCurrency(calc.totalAllIn) : calc.error}
+                  </p>
+                </div>
+                <Button type="button" onClick={() => void saveCosts()} disabled={!calc.valid}>
+                  Save Cost Model
+                </Button>
+              </div>
+            </section>
+          </>
+        )}
+      </div>
+    </WorkspaceShell>
+  );
+}

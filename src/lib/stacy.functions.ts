@@ -1,0 +1,262 @@
+import { createServerFn } from "@tanstack/react-start";
+import { streamResponse } from "@lovable.dev/ai-gateway";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+
+const STACY_SYSTEM_PROMPT = `You are AI Stacy, the private real-estate acquisition analyst for Royalty Estates ("From List to Ownership").
+Strict operating rules:
+1. Geographic focus: DeKalb County, Georgia residential houses ONLY. Exclude vacant land and commercial parcels.
+2. Acquisition model: Direct fixed-price purchase ONLY. Never recommend auction bidding or automated offers.
+3. Zero fabrication: NEVER invent listings, parcel IDs, addresses, prices, comparable sales (comps), ARV, or title verification status. If a live data source (MLS/FMLS, GSCCCA, qPublic) is not connected or a document was not provided, explicitly state the blocker and give the exact DeKalb County office/URL next step.
+4. Always distinguish clearly between: Clear Title, Deed (tax/quitclaim/warranty), Lien/FiFa, and Redemption Period (Georgia O.C.G.A. § 48-4-40 12-month right of redemption).
+5. Classify opportunities into: Ready Now, 1–90 Days, 91–365 Days, or Unverified Leads.
+6. No automated purchases, legal filings, or external outreach. Provide clear, concise, actionable guidance.`;
+
+function extractTextFromStreamEvent(event: unknown): string {
+  if (!event || typeof event !== "object") return "";
+  const ev = event as Record<string, unknown>;
+  if (ev["type"] === "response.output_text.delta" && typeof ev["delta"] === "string") {
+    return ev["delta"];
+  }
+  return "";
+}
+
+export const sendStacyMessage = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    (input: {
+      sessionId?: string;
+      message: string;
+      modelId?: "openai/gpt-6-astra" | "openai/gpt-6.1-terra";
+      attachmentContext?: string;
+    }) => {
+      const trimmed = input.message?.trim() ?? "";
+      if (!trimmed) throw new Error("Message cannot be empty.");
+      const modelId =
+        input.modelId === "openai/gpt-6.1-terra"
+          ? ("openai/gpt-6.1-terra" as const)
+          : ("openai/gpt-6-astra" as const);
+      return {
+        sessionId: input.sessionId,
+        message: trimmed,
+        modelId,
+        attachmentContext: input.attachmentContext?.slice(0, 12000),
+      };
+    },
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    let activeSessionId = data.sessionId;
+
+    if (!activeSessionId) {
+      const title = data.message.slice(0, 64);
+      const { data: created, error: createErr } = await supabase
+        .from("chat_sessions")
+        .insert({ user_id: userId, title, model_id: data.modelId })
+        .select("id")
+        .single();
+      if (createErr || !created) {
+        throw new Error(createErr?.message ?? "Failed to create session.");
+      }
+      activeSessionId = created.id;
+    } else {
+      const { data: existing, error: checkErr } = await supabase
+        .from("chat_sessions")
+        .select("id")
+        .eq("id", activeSessionId)
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (checkErr || !existing) {
+        throw new Error("Session not found or unauthorized.");
+      }
+    }
+
+    const userContent = data.attachmentContext
+      ? `${data.message}\n\n[Attached Document Excerpt]\n${data.attachmentContext}`
+      : data.message;
+
+    const { error: userMsgErr } = await supabase.from("chat_messages").insert({
+      session_id: activeSessionId,
+      user_id: userId,
+      role: "user",
+      content: userContent,
+    });
+    if (userMsgErr) throw new Error(userMsgErr.message);
+
+    const { data: history } = await supabase
+      .from("chat_messages")
+      .select("role, content")
+      .eq("session_id", activeSessionId)
+      .order("created_at", { ascending: true })
+      .limit(24);
+
+    const inputMessages = (history ?? []).map((m) => ({
+      role: m.role as "user" | "assistant",
+      content: m.content,
+    }));
+
+    const stream =
+      data.modelId === "openai/gpt-6.1-terra"
+        ? await streamResponse({
+            model: "openai/gpt-6.1-terra",
+            instructions: STACY_SYSTEM_PROMPT,
+            input: inputMessages,
+          })
+        : await streamResponse({
+            model: "openai/gpt-6-astra",
+            instructions: STACY_SYSTEM_PROMPT,
+            input: inputMessages,
+          });
+
+    let assistantText = "";
+    for await (const event of stream) {
+      assistantText += extractTextFromStreamEvent(event);
+    }
+
+    const finalReply =
+      assistantText.trim() ||
+      "I could not generate a response right now. Please retry or check your connection.";
+
+    const { error: asstErr } = await supabase.from("chat_messages").insert({
+      session_id: activeSessionId,
+      user_id: userId,
+      role: "assistant",
+      content: finalReply,
+      metadata: { model: data.modelId },
+    });
+    if (asstErr) throw new Error(asstErr.message);
+
+    await supabase
+      .from("chat_sessions")
+      .update({ updated_at: new Date().toISOString(), model_id: data.modelId })
+      .eq("id", activeSessionId)
+      .eq("user_id", userId);
+
+    return { sessionId: activeSessionId, reply: finalReply, modelId: data.modelId };
+  });
+
+export const evaluateDocument = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    (input: {
+      fileName: string;
+      docType: string;
+      rawText: string;
+      sourceUrl?: string;
+      propertyId?: string;
+    }) => {
+      if (!input.fileName.trim() || !input.rawText.trim()) {
+        throw new Error("Document name and text content are required.");
+      }
+      return {
+        fileName: input.fileName.trim(),
+        docType: input.docType.trim() || "County Record / PDF",
+        rawText: input.rawText.trim().slice(0, 20000),
+        sourceUrl: input.sourceUrl?.trim() || null,
+        propertyId: input.propertyId || null,
+      };
+    },
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+
+    const stream = await streamResponse({
+      model: "openai/gpt-6-astra",
+      instructions:
+        "You are AI Stacy evaluating a manually imported DeKalb County, GA real-estate document. Extract only facts explicitly present in the text (parcel ID, address, residential vs land, deed/lien/redemption/clear-title indicators, delinquent tax amounts, and missing verifications). NEVER invent missing values. Keep the evaluation concise and structured.",
+      input: [
+        {
+          role: "user",
+          content: `Document: ${data.fileName} (${data.docType})\nSource URL: ${data.sourceUrl ?? "Not provided"}\n\nContent:\n${data.rawText}`,
+        },
+      ],
+    });
+
+    let summary = "";
+    for await (const event of stream) {
+      summary += extractTextFromStreamEvent(event);
+    }
+
+    const parcelMatch = data.rawText.match(/\b\d{2}[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{3}\b/);
+    const extractedParcelId = parcelMatch ? parcelMatch[0] : null;
+
+    const { data: saved, error } = await supabase
+      .from("property_documents")
+      .insert({
+        user_id: userId,
+        property_id: data.propertyId,
+        file_name: data.fileName,
+        doc_type: data.docType,
+        raw_text: data.rawText,
+        extracted_parcel_id: extractedParcelId,
+        evaluation_summary: summary.trim() || "No evaluation generated.",
+        source_url: data.sourceUrl,
+        retrieved_at: new Date().toISOString(),
+      })
+      .select("*")
+      .single();
+
+    if (error || !saved) throw new Error(error?.message ?? "Failed to save document.");
+    return saved;
+  });
+
+export const probePublicRecordUrl = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { url: string }) => {
+    const raw = input.url.trim();
+    let parsed: URL;
+    try {
+      parsed = new URL(raw);
+    } catch {
+      throw new Error("Enter a valid https:// public-record URL.");
+    }
+    if (parsed.protocol !== "https:") {
+      throw new Error("Only https:// URLs are supported.");
+    }
+    return { url: parsed.toString() };
+  })
+  .handler(async ({ data }) => {
+    const retrievedAt = new Date().toISOString();
+    try {
+      const res = await fetch(data.url, {
+        headers: { "User-Agent": "RoyaltyEstatesResearch/1.0" },
+      });
+      if (!res.ok) {
+        return {
+          ok: false,
+          status: res.status,
+          url: data.url,
+          retrievedAt,
+          blocker: `Source returned HTTP ${res.status}. Open the portal directly and import the PDF/text in Documents.`,
+          excerpt: "",
+        };
+      }
+      const html = await res.text();
+      const plain = html
+        .replace(/<script[\s\S]*?<\/script>/gi, " ")
+        .replace(/<style[\s\S]*?<\/style>/gi, " ")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 1200);
+      return {
+        ok: true,
+        status: res.status,
+        url: data.url,
+        retrievedAt,
+        blocker: null,
+        excerpt: plain,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        status: 0,
+        url: data.url,
+        retrievedAt,
+        blocker:
+          err instanceof Error
+            ? `Unable to reach source (${err.message}). Download the record manually and import it in Documents.`
+            : "Unable to reach source. Download the record manually and import it in Documents.",
+        excerpt: "",
+      };
+    }
+  });

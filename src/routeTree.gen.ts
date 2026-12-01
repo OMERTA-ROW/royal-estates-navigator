@@ -10,33 +10,194 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AuthRouteImport } from './routes/auth'
+import { Route as SessionsSessionIdRouteImport } from './routes/sessions.$sessionId'
+import { Route as WorkspaceDocumentsRouteImport } from './routes/workspace/documents'
+import { Route as WorkspaceDueDiligenceRouteImport } from './routes/workspace/due-diligence'
+import { Route as WorkspaceMarketResearchRouteImport } from './routes/workspace/market-research'
+import { Route as WorkspaceOpportunitiesRouteImport } from './routes/workspace/opportunities'
+import { Route as WorkspacePrimeIndexRouteImport } from './routes/workspace/prime-index'
+import { Route as WorkspacePropertySearchRouteImport } from './routes/workspace/property-search'
+import { Route as WorkspaceReportsRouteImport } from './routes/workspace/reports'
+import { Route as WorkspaceSavedRouteImport } from './routes/workspace/saved'
+import { Route as WorkspaceWorkflowsRouteImport } from './routes/workspace/workflows'
+import { Route as WorkspacePropertiesPropertyIdRouteImport } from './routes/workspace/properties.$propertyId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthRoute = AuthRouteImport.update({
+  id: '/auth',
+  path: '/auth',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SessionsSessionIdRoute = SessionsSessionIdRouteImport.update({
+  id: '/sessions/$sessionId',
+  path: '/sessions/$sessionId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WorkspaceDocumentsRoute = WorkspaceDocumentsRouteImport.update({
+  id: '/workspace/documents',
+  path: '/workspace/documents',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WorkspaceDueDiligenceRoute = WorkspaceDueDiligenceRouteImport.update({
+  id: '/workspace/due-diligence',
+  path: '/workspace/due-diligence',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WorkspaceMarketResearchRoute = WorkspaceMarketResearchRouteImport.update({
+  id: '/workspace/market-research',
+  path: '/workspace/market-research',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WorkspaceOpportunitiesRoute = WorkspaceOpportunitiesRouteImport.update({
+  id: '/workspace/opportunities',
+  path: '/workspace/opportunities',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WorkspacePrimeIndexRoute = WorkspacePrimeIndexRouteImport.update({
+  id: '/workspace/prime-index',
+  path: '/workspace/prime-index',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WorkspacePropertySearchRoute = WorkspacePropertySearchRouteImport.update({
+  id: '/workspace/property-search',
+  path: '/workspace/property-search',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WorkspaceReportsRoute = WorkspaceReportsRouteImport.update({
+  id: '/workspace/reports',
+  path: '/workspace/reports',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WorkspaceSavedRoute = WorkspaceSavedRouteImport.update({
+  id: '/workspace/saved',
+  path: '/workspace/saved',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WorkspaceWorkflowsRoute = WorkspaceWorkflowsRouteImport.update({
+  id: '/workspace/workflows',
+  path: '/workspace/workflows',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WorkspacePropertiesPropertyIdRoute =
+  WorkspacePropertiesPropertyIdRouteImport.update({
+    id: '/workspace/properties/$propertyId',
+    path: '/workspace/properties/$propertyId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/auth': typeof AuthRoute
+  '/sessions/$sessionId': typeof SessionsSessionIdRoute
+  '/workspace/documents': typeof WorkspaceDocumentsRoute
+  '/workspace/due-diligence': typeof WorkspaceDueDiligenceRoute
+  '/workspace/market-research': typeof WorkspaceMarketResearchRoute
+  '/workspace/opportunities': typeof WorkspaceOpportunitiesRoute
+  '/workspace/prime-index': typeof WorkspacePrimeIndexRoute
+  '/workspace/property-search': typeof WorkspacePropertySearchRoute
+  '/workspace/reports': typeof WorkspaceReportsRoute
+  '/workspace/saved': typeof WorkspaceSavedRoute
+  '/workspace/workflows': typeof WorkspaceWorkflowsRoute
+  '/workspace/properties/$propertyId': typeof WorkspacePropertiesPropertyIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/auth': typeof AuthRoute
+  '/sessions/$sessionId': typeof SessionsSessionIdRoute
+  '/workspace/documents': typeof WorkspaceDocumentsRoute
+  '/workspace/due-diligence': typeof WorkspaceDueDiligenceRoute
+  '/workspace/market-research': typeof WorkspaceMarketResearchRoute
+  '/workspace/opportunities': typeof WorkspaceOpportunitiesRoute
+  '/workspace/prime-index': typeof WorkspacePrimeIndexRoute
+  '/workspace/property-search': typeof WorkspacePropertySearchRoute
+  '/workspace/reports': typeof WorkspaceReportsRoute
+  '/workspace/saved': typeof WorkspaceSavedRoute
+  '/workspace/workflows': typeof WorkspaceWorkflowsRoute
+  '/workspace/properties/$propertyId': typeof WorkspacePropertiesPropertyIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/auth': typeof AuthRoute
+  '/sessions/$sessionId': typeof SessionsSessionIdRoute
+  '/workspace/documents': typeof WorkspaceDocumentsRoute
+  '/workspace/due-diligence': typeof WorkspaceDueDiligenceRoute
+  '/workspace/market-research': typeof WorkspaceMarketResearchRoute
+  '/workspace/opportunities': typeof WorkspaceOpportunitiesRoute
+  '/workspace/prime-index': typeof WorkspacePrimeIndexRoute
+  '/workspace/property-search': typeof WorkspacePropertySearchRoute
+  '/workspace/reports': typeof WorkspaceReportsRoute
+  '/workspace/saved': typeof WorkspaceSavedRoute
+  '/workspace/workflows': typeof WorkspaceWorkflowsRoute
+  '/workspace/properties/$propertyId': typeof WorkspacePropertiesPropertyIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/auth'
+    | '/sessions/$sessionId'
+    | '/workspace/documents'
+    | '/workspace/due-diligence'
+    | '/workspace/market-research'
+    | '/workspace/opportunities'
+    | '/workspace/prime-index'
+    | '/workspace/property-search'
+    | '/workspace/reports'
+    | '/workspace/saved'
+    | '/workspace/workflows'
+    | '/workspace/properties/$propertyId'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    | '/'
+    | '/auth'
+    | '/sessions/$sessionId'
+    | '/workspace/documents'
+    | '/workspace/due-diligence'
+    | '/workspace/market-research'
+    | '/workspace/opportunities'
+    | '/workspace/prime-index'
+    | '/workspace/property-search'
+    | '/workspace/reports'
+    | '/workspace/saved'
+    | '/workspace/workflows'
+    | '/workspace/properties/$propertyId'
+  id:
+    | '__root__'
+    | '/'
+    | '/auth'
+    | '/sessions/$sessionId'
+    | '/workspace/documents'
+    | '/workspace/due-diligence'
+    | '/workspace/market-research'
+    | '/workspace/opportunities'
+    | '/workspace/prime-index'
+    | '/workspace/property-search'
+    | '/workspace/reports'
+    | '/workspace/saved'
+    | '/workspace/workflows'
+    | '/workspace/properties/$propertyId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AuthRoute: typeof AuthRoute
+  SessionsSessionIdRoute: typeof SessionsSessionIdRoute
+  WorkspaceDocumentsRoute: typeof WorkspaceDocumentsRoute
+  WorkspaceDueDiligenceRoute: typeof WorkspaceDueDiligenceRoute
+  WorkspaceMarketResearchRoute: typeof WorkspaceMarketResearchRoute
+  WorkspaceOpportunitiesRoute: typeof WorkspaceOpportunitiesRoute
+  WorkspacePrimeIndexRoute: typeof WorkspacePrimeIndexRoute
+  WorkspacePropertySearchRoute: typeof WorkspacePropertySearchRoute
+  WorkspaceReportsRoute: typeof WorkspaceReportsRoute
+  WorkspaceSavedRoute: typeof WorkspaceSavedRoute
+  WorkspaceWorkflowsRoute: typeof WorkspaceWorkflowsRoute
+  WorkspacePropertiesPropertyIdRoute: typeof WorkspacePropertiesPropertyIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +209,107 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/auth': {
+      id: '/auth'
+      path: '/auth'
+      fullPath: '/auth'
+      preLoaderRoute: typeof AuthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sessions/$sessionId': {
+      id: '/sessions/$sessionId'
+      path: '/sessions/$sessionId'
+      fullPath: '/sessions/$sessionId'
+      preLoaderRoute: typeof SessionsSessionIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/workspace/documents': {
+      id: '/workspace/documents'
+      path: '/workspace/documents'
+      fullPath: '/workspace/documents'
+      preLoaderRoute: typeof WorkspaceDocumentsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/workspace/due-diligence': {
+      id: '/workspace/due-diligence'
+      path: '/workspace/due-diligence'
+      fullPath: '/workspace/due-diligence'
+      preLoaderRoute: typeof WorkspaceDueDiligenceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/workspace/market-research': {
+      id: '/workspace/market-research'
+      path: '/workspace/market-research'
+      fullPath: '/workspace/market-research'
+      preLoaderRoute: typeof WorkspaceMarketResearchRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/workspace/opportunities': {
+      id: '/workspace/opportunities'
+      path: '/workspace/opportunities'
+      fullPath: '/workspace/opportunities'
+      preLoaderRoute: typeof WorkspaceOpportunitiesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/workspace/prime-index': {
+      id: '/workspace/prime-index'
+      path: '/workspace/prime-index'
+      fullPath: '/workspace/prime-index'
+      preLoaderRoute: typeof WorkspacePrimeIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/workspace/property-search': {
+      id: '/workspace/property-search'
+      path: '/workspace/property-search'
+      fullPath: '/workspace/property-search'
+      preLoaderRoute: typeof WorkspacePropertySearchRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/workspace/reports': {
+      id: '/workspace/reports'
+      path: '/workspace/reports'
+      fullPath: '/workspace/reports'
+      preLoaderRoute: typeof WorkspaceReportsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/workspace/saved': {
+      id: '/workspace/saved'
+      path: '/workspace/saved'
+      fullPath: '/workspace/saved'
+      preLoaderRoute: typeof WorkspaceSavedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/workspace/workflows': {
+      id: '/workspace/workflows'
+      path: '/workspace/workflows'
+      fullPath: '/workspace/workflows'
+      preLoaderRoute: typeof WorkspaceWorkflowsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/workspace/properties/$propertyId': {
+      id: '/workspace/properties/$propertyId'
+      path: '/workspace/properties/$propertyId'
+      fullPath: '/workspace/properties/$propertyId'
+      preLoaderRoute: typeof WorkspacePropertiesPropertyIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AuthRoute: AuthRoute,
+  SessionsSessionIdRoute: SessionsSessionIdRoute,
+  WorkspaceDocumentsRoute: WorkspaceDocumentsRoute,
+  WorkspaceDueDiligenceRoute: WorkspaceDueDiligenceRoute,
+  WorkspaceMarketResearchRoute: WorkspaceMarketResearchRoute,
+  WorkspaceOpportunitiesRoute: WorkspaceOpportunitiesRoute,
+  WorkspacePrimeIndexRoute: WorkspacePrimeIndexRoute,
+  WorkspacePropertySearchRoute: WorkspacePropertySearchRoute,
+  WorkspaceReportsRoute: WorkspaceReportsRoute,
+  WorkspaceSavedRoute: WorkspaceSavedRoute,
+  WorkspaceWorkflowsRoute: WorkspaceWorkflowsRoute,
+  WorkspacePropertiesPropertyIdRoute: WorkspacePropertiesPropertyIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
