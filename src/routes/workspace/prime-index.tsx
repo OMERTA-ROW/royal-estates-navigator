@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bookmark, ExternalLink, ArrowRight } from "lucide-react";
+import { useServerFn } from "@tanstack/react-start";
+import { Bookmark, ExternalLink, ArrowRight, RefreshCw, Clock } from "lucide-react";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -10,17 +11,29 @@ import {
   TITLE_INSTRUMENTS,
   formatCurrency,
   formatTimestamp,
+  getDaysUntilDeadline,
+  getRedemptionAlertWindow,
   type ReadinessBucket,
 } from "@/lib/dekalb";
+import { getLatestCountySync, refreshCountyData } from "@/lib/dekalb-sync.functions";
+import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/workspace/prime-index")({
   head: () => ({
     meta: [
       { title: "Prime Property Index — Royalty Estates" },
-      { name: "description", content: "DeKalb County residential properties grouped by readiness window and title instrument." },
+      {
+        name: "description",
+        content:
+          "DeKalb County residential properties grouped by readiness window and title instrument.",
+      },
       { property: "og:title", content: "Prime Property Index — Royalty Estates" },
-      { property: "og:description", content: "DeKalb County residential properties grouped by readiness window and title instrument." },
+      {
+        property: "og:description",
+        content:
+          "DeKalb County residential properties grouped by readiness window and title instrument.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -32,6 +45,9 @@ function PrimeIndexPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [bucket, setBucket] = useState<ReadinessBucket | "all">("all");
+  const [refreshing, setRefreshing] = useState(false);
+  const runRefresh = useServerFn(refreshCountyData);
+  const fetchLatestSync = useServerFn(getLatestCountySync);
 
   const { data: properties = [], isLoading } = useQuery({
     queryKey: ["properties", user?.id],
@@ -46,6 +62,34 @@ function PrimeIndexPage() {
     },
   });
 
+  const { data: latestSync } = useQuery({
+    queryKey: ["county-sync-latest", user?.id],
+    enabled: !!user?.id,
+    queryFn: () => fetchLatestSync(),
+  });
+
+  async function handleRefreshCountyData() {
+    if (!user) {
+      toast.error("Sign in as the owner to refresh DeKalb County public data.");
+      return;
+    }
+    setRefreshing(true);
+    try {
+      const res = await runRefresh();
+      toast.success(
+        `County data refreshed: ${res.importedCount} new, ${res.updatedCount} updated.`,
+      );
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["properties"] }),
+        queryClient.invalidateQueries({ queryKey: ["county-sync-latest"] }),
+      ]);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to refresh county data.");
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
   async function toggleSaved(id: string, current: boolean) {
     const { error } = await supabase.from("properties").update({ is_saved: !current }).eq("id", id);
     if (error) {
@@ -58,6 +102,15 @@ function PrimeIndexPage() {
   const filtered =
     bucket === "all" ? properties : properties.filter((p) => p.readiness_bucket === bucket);
 
+  const redemptionAlerts = properties
+    .map((p) => ({
+      property: p,
+      window: getRedemptionAlertWindow(p.redemption_deadline),
+      days: getDaysUntilDeadline(p.redemption_deadline),
+    }))
+    .filter((x) => x.window !== null)
+    .sort((a, b) => (a.days ?? 9999) - (b.days ?? 9999));
+
   return (
     <WorkspaceShell>
       <div className="mx-auto w-full max-w-5xl space-y-6 px-4 py-6 sm:px-6">
@@ -68,15 +121,65 @@ function PrimeIndexPage() {
             </h1>
             <p className="mt-1 text-xs text-muted-foreground">
               DeKalb County, GA fixed-price residential houses only. Zero fabricated listings.
+              {latestSync?.completed_at
+                ? ` • Last sync: ${formatTimestamp(latestSync.completed_at)}`
+                : ""}
             </p>
           </div>
-          <Link
-            to="/workspace/property-search"
-            className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground"
-          >
-            Add Parcel
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={refreshing || !user}
+              onClick={() => void handleRefreshCountyData()}
+              className="gap-1.5 text-xs"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
+              {refreshing ? "Refreshing..." : "Refresh county data"}
+            </Button>
+            <Link
+              to="/workspace/property-search"
+              className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground"
+            >
+              Add Parcel
+            </Link>
+          </div>
         </div>
+
+        {user && redemptionAlerts.length > 0 && (
+          <section className="rounded-xl border border-crown/30 bg-card/80 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <Clock className="h-4 w-4 text-crown" />
+                Redemption Deadline Alerts (30 / 60 / 90 Days)
+              </h2>
+              <span className="font-mono text-[11px] text-crown">
+                {redemptionAlerts.length} parcel{redemptionAlerts.length === 1 ? "" : "s"}
+              </span>
+            </div>
+            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {redemptionAlerts.slice(0, 8).map(({ property, window, days }) => (
+                <Link
+                  key={property.id}
+                  to="/workspace/properties/$propertyId"
+                  params={{ propertyId: property.id }}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-background/60 px-3 py-2 text-xs hover:border-crown/50"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-foreground">{property.address}</p>
+                    <p className="font-mono text-[11px] text-muted-foreground">
+                      {property.parcel_id} • Due {property.redemption_deadline}
+                    </p>
+                  </div>
+                  <span className="shrink-0 rounded bg-accent px-2 py-0.5 font-mono text-[11px] text-accent-foreground">
+                    {window === "expired" ? "Ended" : `${days}d (${window})`}
+                  </span>
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
 
         <div className="flex flex-wrap gap-2">
           <button
@@ -120,9 +223,12 @@ function PrimeIndexPage() {
           <p className="text-xs text-muted-foreground">Loading properties...</p>
         ) : filtered.length === 0 ? (
           <div className="rounded-xl border border-border bg-card/70 p-6 text-center text-xs text-muted-foreground">
-            <p className="font-medium text-foreground">No verified DeKalb County properties in this bucket yet.</p>
+            <p className="font-medium text-foreground">
+              No verified DeKalb County properties in this bucket yet.
+            </p>
             <p className="mt-1">
-              Royalty Estates never fabricates listings or prices. Add a parcel from DeKalb County public records or import a PDF in Documents.
+              Royalty Estates never fabricates listings or prices. Add a parcel from DeKalb County
+              public records or import a PDF in Documents.
             </p>
           </div>
         ) : (
@@ -145,7 +251,9 @@ function PrimeIndexPage() {
                       aria-label={p.is_saved ? "Remove from saved" : "Save property"}
                       className="rounded p-1 text-muted-foreground hover:text-crown"
                     >
-                      <Bookmark className={`h-4 w-4 ${p.is_saved ? "fill-crown text-crown" : ""}`} />
+                      <Bookmark
+                        className={`h-4 w-4 ${p.is_saved ? "fill-crown text-crown" : ""}`}
+                      />
                     </button>
                   </div>
                   <div className="mt-3 flex flex-wrap gap-2 text-[11px]">
@@ -161,7 +269,12 @@ function PrimeIndexPage() {
                     <span>Retrieved: {formatTimestamp(p.retrieved_at)}</span>
                     <div className="flex items-center gap-3">
                       {p.source_url && (
-                        <a href={p.source_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-foreground">
+                        <a
+                          href={p.source_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 hover:text-foreground"
+                        >
                           Source <ExternalLink className="h-3 w-3" />
                         </a>
                       )}

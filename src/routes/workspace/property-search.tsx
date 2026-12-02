@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, AlertTriangle, PlusCircle, Globe } from "lucide-react";
+import { useServerFn } from "@tanstack/react-start";
+import { ExternalLink, AlertTriangle, PlusCircle, Globe, RefreshCw } from "lucide-react";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -16,6 +17,7 @@ import {
   type TitleInstrument,
 } from "@/lib/dekalb";
 import { probePublicRecordUrl } from "@/lib/stacy.functions";
+import { refreshCountyData } from "@/lib/dekalb-sync.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
@@ -24,9 +26,17 @@ export const Route = createFileRoute("/workspace/property-search")({
   head: () => ({
     meta: [
       { title: "Property Search & County Directory — Royalty Estates" },
-      { name: "description", content: "DeKalb County, GA fixed-price residential parcel intake, deduplication, and official county directory." },
+      {
+        name: "description",
+        content:
+          "DeKalb County, GA fixed-price residential parcel intake, deduplication, and official county directory.",
+      },
       { property: "og:title", content: "Property Search & County Directory — Royalty Estates" },
-      { property: "og:description", content: "DeKalb County, GA fixed-price residential parcel intake, deduplication, and official county directory." },
+      {
+        property: "og:description",
+        content:
+          "DeKalb County, GA fixed-price residential parcel intake, deduplication, and official county directory.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -48,6 +58,8 @@ function PropertySearchPage() {
 
   const [probeUrl, setProbeUrl] = useState("https://dekalbtax.org/");
   const [probing, setProbing] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const runRefresh = useServerFn(refreshCountyData);
   const [probeResult, setProbeResult] = useState<{
     ok: boolean;
     url: string;
@@ -55,6 +67,28 @@ function PropertySearchPage() {
     blocker: string | null;
     excerpt: string;
   } | null>(null);
+
+  async function handleRefreshCountyData() {
+    if (!user) {
+      toast.error("Sign in as the owner to refresh DeKalb County public data.");
+      return;
+    }
+    setRefreshing(true);
+    try {
+      const res = await runRefresh();
+      toast.success(
+        `County data refreshed: ${res.importedCount} new, ${res.updatedCount} updated.`,
+      );
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["properties"] }),
+        queryClient.invalidateQueries({ queryKey: ["county-sync-latest"] }),
+      ]);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to refresh county data.");
+    } finally {
+      setRefreshing(false);
+    }
+  }
 
   async function handleAddParcel(e: React.FormEvent) {
     e.preventDefault();
@@ -132,13 +166,27 @@ function PropertySearchPage() {
   return (
     <WorkspaceShell>
       <div className="mx-auto w-full max-w-5xl space-y-8 px-4 py-6 sm:px-6">
-        <div>
-          <h1 className="font-display text-xl font-semibold tracking-wide text-foreground">
-            DeKalb County Property Search &amp; Intake
-          </h1>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Direct fixed-price residential houses only (no auction bidding, no vacant land). Parcel IDs are deduplicated automatically.
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="font-display text-xl font-semibold tracking-wide text-foreground">
+              DeKalb County Property Search &amp; Intake
+            </h1>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Direct fixed-price residential houses only (no auction bidding, no vacant land).
+              Parcel IDs are deduplicated automatically.
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={refreshing || !user}
+            onClick={() => void handleRefreshCountyData()}
+            className="gap-1.5 text-xs"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
+            {refreshing ? "Refreshing..." : "Refresh county data"}
+          </Button>
         </div>
 
         <section className="rounded-xl border border-border bg-card/80 p-4">
@@ -147,10 +195,30 @@ function PropertySearchPage() {
             Add Verified or Unverified Residential Parcel
           </h2>
           <form onSubmit={handleAddParcel} className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <Input placeholder="Parcel ID (e.g. 15 178 02 014)" value={parcelId} onChange={(e) => setParcelId(e.target.value)} required />
-            <Input placeholder="Residential street address" value={address} onChange={(e) => setAddress(e.target.value)} required />
-            <Input placeholder="City (e.g. Decatur)" value={city} onChange={(e) => setCity(e.target.value)} />
-            <Input type="number" min="0" placeholder="Fixed asking price ($)" value={askingPrice} onChange={(e) => setAskingPrice(e.target.value)} />
+            <Input
+              placeholder="Parcel ID (e.g. 15 178 02 014)"
+              value={parcelId}
+              onChange={(e) => setParcelId(e.target.value)}
+              required
+            />
+            <Input
+              placeholder="Residential street address"
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              required
+            />
+            <Input
+              placeholder="City (e.g. Decatur)"
+              value={city}
+              onChange={(e) => setCity(e.target.value)}
+            />
+            <Input
+              type="number"
+              min="0"
+              placeholder="Fixed asking price ($)"
+              value={askingPrice}
+              onChange={(e) => setAskingPrice(e.target.value)}
+            />
             <select
               aria-label="Readiness bucket"
               value={readiness}
@@ -158,7 +226,9 @@ function PropertySearchPage() {
               className="rounded-md border border-input bg-background px-3 py-2 text-xs text-foreground"
             >
               {READINESS_BUCKETS.map((b) => (
-                <option key={b.value} value={b.value}>{b.label}</option>
+                <option key={b.value} value={b.value}>
+                  {b.label}
+                </option>
               ))}
             </select>
             <select
@@ -168,10 +238,17 @@ function PropertySearchPage() {
               className="rounded-md border border-input bg-background px-3 py-2 text-xs text-foreground"
             >
               {TITLE_INSTRUMENTS.map((t) => (
-                <option key={t.value} value={t.value}>{t.label}</option>
+                <option key={t.value} value={t.value}>
+                  {t.label}
+                </option>
               ))}
             </select>
-            <Input placeholder="Official source URL (optional)" value={sourceUrl} onChange={(e) => setSourceUrl(e.target.value)} className="sm:col-span-2" />
+            <Input
+              placeholder="Official source URL (optional)"
+              value={sourceUrl}
+              onChange={(e) => setSourceUrl(e.target.value)}
+              className="sm:col-span-2"
+            />
             <Button type="submit" disabled={saving}>
               {saving ? "Saving..." : "Save Parcel"}
             </Button>
@@ -184,7 +261,12 @@ function PropertySearchPage() {
             Live Public-Record URL Check
           </h2>
           <form onSubmit={handleProbeUrl} className="mt-3 flex flex-col gap-2 sm:flex-row">
-            <Input value={probeUrl} onChange={(e) => setProbeUrl(e.target.value)} placeholder="https://dekalbtax.org/..." className="flex-1" />
+            <Input
+              value={probeUrl}
+              onChange={(e) => setProbeUrl(e.target.value)}
+              placeholder="https://dekalbtax.org/..."
+              className="flex-1"
+            />
             <Button type="submit" variant="secondary" disabled={probing}>
               {probing ? "Checking..." : "Check Source"}
             </Button>
@@ -221,7 +303,9 @@ function PropertySearchPage() {
 
         <section className="space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-foreground">DeKalb County, GA Official Directory</h2>
+            <h2 className="text-sm font-semibold text-foreground">
+              DeKalb County, GA Official Directory
+            </h2>
             <Link to="/workspace/prime-index" className="text-xs text-crown hover:underline">
               View Prime Property Index
             </Link>
@@ -241,7 +325,9 @@ function PropertySearchPage() {
                   </a>
                 </div>
                 <p className="mt-1 text-[11px] text-muted-foreground">{d.purpose}</p>
-                <p className="mt-2 font-mono text-[11px] text-foreground">{d.phone} • {d.address}</p>
+                <p className="mt-2 font-mono text-[11px] text-foreground">
+                  {d.phone} • {d.address}
+                </p>
                 <p className="mt-1.5 text-[11px] text-muted-foreground">Next step: {d.nextStep}</p>
               </div>
             ))}

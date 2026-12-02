@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { streamResponse } from "@lovable.dev/ai-gateway";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { getStacyOpenUIPrompt } from "@/lib/openui-library";
+import { formatCurrency, getDaysUntilDeadline, getRedemptionAlertWindow } from "@/lib/dekalb";
 
 const STACY_SYSTEM_PROMPT = `You are AI Stacy, the private real-estate acquisition analyst for Royalty Estates ("From List to Ownership").
 Strict operating rules:
@@ -97,9 +98,56 @@ export const sendStacyMessage = createServerFn({ method: "POST" })
       content: m.content,
     }));
 
+    const [{ data: countyProps }, { data: latestSync }] = await Promise.all([
+      supabase
+        .from("properties")
+        .select(
+          "parcel_id, address, city, zip, property_type, acquisition_mode, readiness_bucket, title_instrument, asking_price, redemption_deadline, source_name, source_url, retrieved_at, verification_status",
+        )
+        .eq("user_id", userId)
+        .order("updated_at", { ascending: false })
+        .limit(35),
+      supabase
+        .from("county_sync_runs")
+        .select("status, imported_count, updated_count, started_at, completed_at")
+        .eq("user_id", userId)
+        .order("started_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+    ]);
+
+    const propsList = countyProps ?? [];
+    const alertProps = propsList.filter((p) => {
+      const win = getRedemptionAlertWindow(p.redemption_deadline);
+      return win === "30d" || win === "60d" || win === "90d" || win === "expired";
+    });
+
+    const countyContextLines = [
+      "LIVE DEKALB COUNTY DATABASE SNAPSHOT (user's private index; cite source_name, source_url, and retrieved_at whenever referencing a property):",
+      `Total properties in index: ${propsList.length}. Last county sync: ${latestSync?.completed_at ?? latestSync?.started_at ?? "Never run (user can click Refresh county data)"}.`,
+      alertProps.length > 0
+        ? `Redemption deadline alerts (expired or ≤90 days): ${alertProps
+            .slice(0, 10)
+            .map(
+              (p) =>
+                `${p.parcel_id} | ${p.address}, ${p.city} | deadline=${p.redemption_deadline} (${getDaysUntilDeadline(p.redemption_deadline)}d) | source=${p.source_name ?? "Unknown"} (${p.source_url ?? "no url"}) retrieved=${p.retrieved_at ?? "unknown"}`,
+            )
+            .join("; ")}`
+        : "Redemption deadline alerts (≤90 days): None currently in index.",
+      propsList.length > 0
+        ? `Records:\n${propsList
+            .map(
+              (p) =>
+                `- Parcel ${p.parcel_id} | ${p.address}, ${p.city} ${p.zip ?? ""} | bucket=${p.readiness_bucket} | instrument=${p.title_instrument} | mode=${p.acquisition_mode} | price=${formatCurrency(p.asking_price)} | redemption_deadline=${p.redemption_deadline ?? "none"} | source=${p.source_name ?? "Manual"} | url=${p.source_url ?? "none"} | retrieved_at=${p.retrieved_at ?? "none"}`,
+            )
+            .join("\n")}`
+        : "Records: Empty. Tell the user to click 'Refresh county data' in Prime Property Index or Property Search to import live DeKalb County public records.",
+    ].join("\n");
+
+    const basePrompt = `${STACY_SYSTEM_PROMPT}\n\n${countyContextLines}`;
     const instructions = data.structuredUi
-      ? `${STACY_SYSTEM_PROMPT}\n\n${getStacyOpenUIPrompt()}`
-      : STACY_SYSTEM_PROMPT;
+      ? `${basePrompt}\n\n${getStacyOpenUIPrompt()}`
+      : basePrompt;
 
     const stream =
       data.modelId === "openai/gpt-6.1-terra"

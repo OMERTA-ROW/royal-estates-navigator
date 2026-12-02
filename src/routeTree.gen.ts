@@ -21,6 +21,7 @@ import { Route as WorkspacePropertySearchRouteImport } from './routes/workspace/
 import { Route as WorkspaceReportsRouteImport } from './routes/workspace/reports'
 import { Route as WorkspaceSavedRouteImport } from './routes/workspace/saved'
 import { Route as WorkspaceWorkflowsRouteImport } from './routes/workspace/workflows'
+import { Route as ApiPublicDailyCountyRefreshRouteImport } from './routes/api/public/daily-county-refresh'
 import { Route as WorkspacePropertiesPropertyIdRouteImport } from './routes/workspace/properties.$propertyId'
 
 const IndexRoute = IndexRouteImport.update({
@@ -83,6 +84,12 @@ const WorkspaceWorkflowsRoute = WorkspaceWorkflowsRouteImport.update({
   path: '/workspace/workflows',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicDailyCountyRefreshRoute =
+  ApiPublicDailyCountyRefreshRouteImport.update({
+    id: '/api/public/daily-county-refresh',
+    path: '/api/public/daily-county-refresh',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const WorkspacePropertiesPropertyIdRoute =
   WorkspacePropertiesPropertyIdRouteImport.update({
     id: '/workspace/properties/$propertyId',
@@ -103,6 +110,7 @@ export interface FileRoutesByFullPath {
   '/workspace/reports': typeof WorkspaceReportsRoute
   '/workspace/saved': typeof WorkspaceSavedRoute
   '/workspace/workflows': typeof WorkspaceWorkflowsRoute
+  '/api/public/daily-county-refresh': typeof ApiPublicDailyCountyRefreshRoute
   '/workspace/properties/$propertyId': typeof WorkspacePropertiesPropertyIdRoute
 }
 export interface FileRoutesByTo {
@@ -118,6 +126,7 @@ export interface FileRoutesByTo {
   '/workspace/reports': typeof WorkspaceReportsRoute
   '/workspace/saved': typeof WorkspaceSavedRoute
   '/workspace/workflows': typeof WorkspaceWorkflowsRoute
+  '/api/public/daily-county-refresh': typeof ApiPublicDailyCountyRefreshRoute
   '/workspace/properties/$propertyId': typeof WorkspacePropertiesPropertyIdRoute
 }
 export interface FileRoutesById {
@@ -134,6 +143,7 @@ export interface FileRoutesById {
   '/workspace/reports': typeof WorkspaceReportsRoute
   '/workspace/saved': typeof WorkspaceSavedRoute
   '/workspace/workflows': typeof WorkspaceWorkflowsRoute
+  '/api/public/daily-county-refresh': typeof ApiPublicDailyCountyRefreshRoute
   '/workspace/properties/$propertyId': typeof WorkspacePropertiesPropertyIdRoute
 }
 export interface FileRouteTypes {
@@ -151,6 +161,7 @@ export interface FileRouteTypes {
     | '/workspace/reports'
     | '/workspace/saved'
     | '/workspace/workflows'
+    | '/api/public/daily-county-refresh'
     | '/workspace/properties/$propertyId'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -166,6 +177,7 @@ export interface FileRouteTypes {
     | '/workspace/reports'
     | '/workspace/saved'
     | '/workspace/workflows'
+    | '/api/public/daily-county-refresh'
     | '/workspace/properties/$propertyId'
   id:
     | '__root__'
@@ -181,6 +193,7 @@ export interface FileRouteTypes {
     | '/workspace/reports'
     | '/workspace/saved'
     | '/workspace/workflows'
+    | '/api/public/daily-county-refresh'
     | '/workspace/properties/$propertyId'
   fileRoutesById: FileRoutesById
 }
@@ -197,6 +210,7 @@ export interface RootRouteChildren {
   WorkspaceReportsRoute: typeof WorkspaceReportsRoute
   WorkspaceSavedRoute: typeof WorkspaceSavedRoute
   WorkspaceWorkflowsRoute: typeof WorkspaceWorkflowsRoute
+  ApiPublicDailyCountyRefreshRoute: typeof ApiPublicDailyCountyRefreshRoute
   WorkspacePropertiesPropertyIdRoute: typeof WorkspacePropertiesPropertyIdRoute
 }
 
@@ -286,6 +300,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WorkspaceWorkflowsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/daily-county-refresh': {
+      id: '/api/public/daily-county-refresh'
+      path: '/api/public/daily-county-refresh'
+      fullPath: '/api/public/daily-county-refresh'
+      preLoaderRoute: typeof ApiPublicDailyCountyRefreshRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/workspace/properties/$propertyId': {
       id: '/workspace/properties/$propertyId'
       path: '/workspace/properties/$propertyId'
@@ -309,6 +330,7 @@ const rootRouteChildren: RootRouteChildren = {
   WorkspaceReportsRoute: WorkspaceReportsRoute,
   WorkspaceSavedRoute: WorkspaceSavedRoute,
   WorkspaceWorkflowsRoute: WorkspaceWorkflowsRoute,
+  ApiPublicDailyCountyRefreshRoute: ApiPublicDailyCountyRefreshRoute,
   WorkspacePropertiesPropertyIdRoute: WorkspacePropertiesPropertyIdRoute,
 }
 export const routeTree = rootRouteImport
