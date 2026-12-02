@@ -166,6 +166,7 @@ export type Database = {
       properties: {
         Row: {
           acquisition_mode: string
+          additional_tax_liens: number | null
           address: string
           asking_price: number | null
           assessed_value: number | null
@@ -177,11 +178,13 @@ export type Database = {
           estimated_rehab: number | null
           geocoded_at: string | null
           id: string
+          is_post_auction_leftover: boolean
           is_saved: boolean
           latitude: number | null
           longitude: number | null
           normalized_parcel_id: string
           notes: string | null
+          other_liens_note: string | null
           parcel_id: string
           price_retrieved_at: string | null
           price_source: string | null
@@ -190,10 +193,16 @@ export type Database = {
           property_type: string
           readiness_bucket: string
           redemption_deadline: string | null
+          redemption_status: string
+          redemption_status_source: string | null
           retrieved_at: string | null
+          scheduled_for_auction: boolean
           source_name: string | null
           source_url: string | null
           state: string
+          tax_sale_date: string | null
+          tax_sale_date_status: string
+          tax_sale_source_url: string | null
           title_instrument: string
           updated_at: string
           user_id: string
@@ -203,6 +212,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           acquisition_mode?: string
+          additional_tax_liens?: number | null
           address: string
           asking_price?: number | null
           assessed_value?: number | null
@@ -214,11 +224,13 @@ export type Database = {
           estimated_rehab?: number | null
           geocoded_at?: string | null
           id?: string
+          is_post_auction_leftover?: boolean
           is_saved?: boolean
           latitude?: number | null
           longitude?: number | null
           normalized_parcel_id: string
           notes?: string | null
+          other_liens_note?: string | null
           parcel_id: string
           price_retrieved_at?: string | null
           price_source?: string | null
@@ -227,10 +239,16 @@ export type Database = {
           property_type?: string
           readiness_bucket?: string
           redemption_deadline?: string | null
+          redemption_status?: string
+          redemption_status_source?: string | null
           retrieved_at?: string | null
+          scheduled_for_auction?: boolean
           source_name?: string | null
           source_url?: string | null
           state?: string
+          tax_sale_date?: string | null
+          tax_sale_date_status?: string
+          tax_sale_source_url?: string | null
           title_instrument?: string
           updated_at?: string
           user_id: string
@@ -239,6 +257,7 @@ export type Database = {
         }
         Update: {
           acquisition_mode?: string
+          additional_tax_liens?: number | null
           address?: string
           asking_price?: number | null
           assessed_value?: number | null
@@ -250,11 +269,13 @@ export type Database = {
           estimated_rehab?: number | null
           geocoded_at?: string | null
           id?: string
+          is_post_auction_leftover?: boolean
           is_saved?: boolean
           latitude?: number | null
           longitude?: number | null
           normalized_parcel_id?: string
           notes?: string | null
+          other_liens_note?: string | null
           parcel_id?: string
           price_retrieved_at?: string | null
           price_source?: string | null
@@ -263,10 +284,16 @@ export type Database = {
           property_type?: string
           readiness_bucket?: string
           redemption_deadline?: string | null
+          redemption_status?: string
+          redemption_status_source?: string | null
           retrieved_at?: string | null
+          scheduled_for_auction?: boolean
           source_name?: string | null
           source_url?: string | null
           state?: string
+          tax_sale_date?: string | null
+          tax_sale_date_status?: string
+          tax_sale_source_url?: string | null
           title_instrument?: string
           updated_at?: string
           user_id?: string

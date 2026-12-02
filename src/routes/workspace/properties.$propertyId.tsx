@@ -20,18 +20,23 @@ import {
   LEGAL_DISCLAIMER,
   PRICE_STATUS_LABELS,
   READINESS_BUCKETS,
+  REDEMPTION_STATUS_LABELS,
   TITLE_INSTRUMENTS,
   buildDirectionsUrls,
   buildGoogleListingSearchUrl,
   calculateAcquisitionCosts,
+  computeAllInDeedEstimate,
   computeDiscountScore,
   computeEquityAndInvestment,
   evaluatePrimeEstate,
   formatCurrency,
   formatTimestamp,
+  getDaysWithCounty,
   getPriceContactGuidance,
   resolvePriceStatus,
+  type RedemptionStatus,
 } from "@/lib/dekalb";
+import { getCountyRules } from "@/lib/county-rules";
 import { getPropertyStreetView } from "@/lib/dekalb-geo.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -96,6 +101,7 @@ function PropertyDetailPage() {
   const [asking, setAsking] = useState<string>("");
   const [rehab, setRehab] = useState<string>("");
   const [taxes, setTaxes] = useState<string>("");
+  const [extraLiens, setExtraLiens] = useState<string>("");
   const [closing, setClosing] = useState<string>("");
   const [titleClear, setTitleClear] = useState<string>("");
   const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({
@@ -105,6 +111,8 @@ function PropertyDetailPage() {
   const effectiveAsking = asking !== "" ? Number(asking) : Number(property?.asking_price ?? 0);
   const effectiveRehab = rehab !== "" ? Number(rehab) : Number(property?.estimated_rehab ?? 0);
   const effectiveTaxes = taxes !== "" ? Number(taxes) : Number(property?.back_taxes ?? 0);
+  const effectiveExtraLiens =
+    extraLiens !== "" ? Number(extraLiens) : Number(property?.additional_tax_liens ?? 0);
   const effectiveClosing = closing !== "" ? Number(closing) : Number(property?.closing_costs ?? 0);
   const effectiveTitleClear = titleClear !== "" ? Number(titleClear) : null;
 
@@ -130,6 +138,20 @@ function PropertyDetailPage() {
         titleInstrument: property.title_instrument,
       })
     : null;
+  const countyRules = getCountyRules(property?.county);
+  const allInEstimate = property
+    ? computeAllInDeedEstimate({
+        askingPrice: effectiveAsking > 0 ? effectiveAsking : null,
+        backTaxes: effectiveTaxes > 0 ? effectiveTaxes : null,
+        additionalTaxLiens: effectiveExtraLiens > 0 ? effectiveExtraLiens : null,
+        closingCosts: effectiveClosing > 0 ? effectiveClosing : null,
+        titleClearingCost: effectiveTitleClear,
+        priceStatus: property.price_status,
+        titleInstrument: property.title_instrument,
+      })
+    : null;
+  const daysWithCounty = property ? getDaysWithCounty(property.tax_sale_date) : null;
+
   const equityModel = property
     ? computeEquityAndInvestment({
         askingPrice: effectiveAsking > 0 ? effectiveAsking : null,
@@ -161,6 +183,7 @@ function PropertyDetailPage() {
     const nowIso = new Date().toISOString();
     const nextAsking = effectiveAsking > 0 ? effectiveAsking : null;
     const nextTaxes = effectiveTaxes > 0 ? effectiveTaxes : null;
+    const nextExtraLiens = effectiveExtraLiens > 0 ? effectiveExtraLiens : null;
     const nextClosing = effectiveClosing > 0 ? effectiveClosing : null;
     const nextPriceStatus =
       nextAsking !== null ? "owner_entered" : nextTaxes !== null ? "estimated" : "unverified";
@@ -171,6 +194,7 @@ function PropertyDetailPage() {
         asking_price: nextAsking,
         estimated_rehab: effectiveRehab,
         back_taxes: nextTaxes,
+        additional_tax_liens: nextExtraLiens,
         closing_costs: nextClosing,
         price_status: nextPriceStatus,
         price_source:
@@ -363,6 +387,50 @@ function PropertyDetailPage() {
                   </p>
                 </div>
               )}
+              <div className="mt-3 grid grid-cols-1 gap-2 rounded-lg border border-border/70 bg-background/60 p-3 text-xs sm:grid-cols-3">
+                <div>
+                  <span className="text-[11px] text-muted-foreground">Tax Sale Date</span>
+                  <p className="font-mono font-medium text-foreground">
+                    {property.tax_sale_date
+                      ? `${property.tax_sale_date} (${property.tax_sale_date_status})`
+                      : "None / Direct Inventory"}
+                  </p>
+                  {daysWithCounty != null && (
+                    <p className="text-[11px] text-muted-foreground">
+                      {daysWithCounty} days with county
+                    </p>
+                  )}
+                </div>
+                <div>
+                  <span className="text-[11px] text-muted-foreground">Redemption Status</span>
+                  <p className="font-mono font-medium text-foreground">
+                    {REDEMPTION_STATUS_LABELS[
+                      (property.redemption_status as RedemptionStatus) ?? "unverified"
+                    ] ?? property.redemption_status}
+                  </p>
+                  {property.redemption_status_source && (
+                    <p className="text-[10px] text-muted-foreground">
+                      {property.redemption_status_source}
+                    </p>
+                  )}
+                </div>
+                <div>
+                  <span className="text-[11px] text-muted-foreground">Other Liens Check</span>
+                  <p className="font-medium text-crown">
+                    <a
+                      href={countyRules.liensRegistry.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="hover:underline"
+                    >
+                      {property.other_liens_note ?? countyRules.liensRegistry.flag}
+                    </a>
+                  </p>
+                  <p className="text-[10px] text-muted-foreground">
+                    GSCCCA paid subscription required for mortgages &amp; judgments.
+                  </p>
+                </div>
+              </div>
               {streetView?.available && streetView.dataUrl && (
                 <div className="mt-4 overflow-hidden rounded-lg border border-border">
                   <img
@@ -374,16 +442,21 @@ function PropertyDetailPage() {
               )}
             </div>
 
-            {equityModel && (
+            {equityModel && allInEstimate && (
               <section className="rounded-xl border border-crown/30 bg-card/80 p-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
-                      Minimum Investment (Estimate — county may add taxes)
+                      Estimated all-in cost to get the deed ({allInEstimate.confidence})
                     </p>
                     <p className="mt-1 font-mono text-2xl font-semibold text-crown">
-                      {formatCurrency(equityModel.totalMinimumInvestment)}
+                      {formatCurrency(allInEstimate.estimatedAllIn)}
                     </p>
+                    {allInEstimate.unconfirmedItems.length > 0 && (
+                      <p className="mt-1 text-[11px] text-muted-foreground">
+                        Not yet confirmed: {allInEstimate.unconfirmedItems.join(" • ")}
+                      </p>
+                    )}
                   </div>
                   <div className="text-left sm:text-right">
                     <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
@@ -495,6 +568,19 @@ function PropertyDetailPage() {
                     min="0"
                     value={taxes !== "" ? taxes : String(property.back_taxes ?? 0)}
                     onChange={(e) => setTaxes(e.target.value)}
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-muted-foreground">
+                    Additional Delinquent Tax Years / FiFas ($)
+                  </span>
+                  <Input
+                    type="number"
+                    min="0"
+                    value={
+                      extraLiens !== "" ? extraLiens : String(property.additional_tax_liens ?? 0)
+                    }
+                    onChange={(e) => setExtraLiens(e.target.value)}
                   />
                 </label>
                 <label className="space-y-1 text-xs">

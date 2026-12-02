@@ -5,7 +5,10 @@ import {
   computeRedemptionDeadline,
   normalizeParcelId,
   type PriceStatus,
+  type RedemptionStatus,
+  type TaxSaleDateStatus,
 } from "@/lib/dekalb";
+import { getCountyRules } from "@/lib/county-rules";
 
 export const DRLB_LISTINGS_URL = "https://drlb.org/property-listings";
 export const COUNTY_OWNED_API_URL =
@@ -28,6 +31,14 @@ export interface ImportedPropertyCandidate {
   readiness_bucket: "ready_now" | "1_90_days" | "91_365_days" | "unverified";
   title_instrument: "clear_title" | "deed" | "lien" | "redemption" | "unverified";
   redemption_deadline: string | null;
+  tax_sale_date: string | null;
+  tax_sale_date_status: TaxSaleDateStatus;
+  tax_sale_source_url: string | null;
+  redemption_status: RedemptionStatus;
+  redemption_status_source: string | null;
+  is_post_auction_leftover: boolean;
+  scheduled_for_auction: boolean;
+  other_liens_note: string;
   assessed_value: number | null;
   asking_price: number | null;
   back_taxes: number | null;
@@ -247,6 +258,14 @@ async function importDrlbProperties(retrievedAt: string): Promise<{
         readiness_bucket: cls.readiness_bucket,
         title_instrument: cls.title_instrument,
         redemption_deadline: null,
+        tax_sale_date: null,
+        tax_sale_date_status: "unverified",
+        tax_sale_source_url: null,
+        redemption_status: "not_applicable",
+        redemption_status_source: "DRLBA direct non-auction inventory (drlb.org)",
+        is_post_auction_leftover: true,
+        scheduled_for_auction: false,
+        other_liens_note: getCountyRules("DeKalb County, GA").liensRegistry.flag,
         assessed_value: extractAssessedValue(ias),
         asking_price: row.listedPrice,
         back_taxes: null,
@@ -364,6 +383,14 @@ async function importCountyOwnedResidential(retrievedAt: string): Promise<{
         readiness_bucket: cls.readiness_bucket,
         title_instrument: cls.title_instrument,
         redemption_deadline: null,
+        tax_sale_date: null,
+        tax_sale_date_status: "unverified",
+        tax_sale_source_url: null,
+        redemption_status: "not_applicable",
+        redemption_status_source: "DeKalb County GIS County-Owned inventory (O.C.G.A. § 36-9-3)",
+        is_post_auction_leftover: true,
+        scheduled_for_auction: false,
+        other_liens_note: getCountyRules("DeKalb County, GA").liensRegistry.flag,
         assessed_value: extractAssessedValue(ias),
         asking_price: null,
         back_taxes: null,
@@ -483,6 +510,20 @@ async function importDelinquentTaxProperties(retrievedAt: string): Promise<{
       const saleDateText = hasSaleDate
         ? `Tax Sale Date: ${new Date(a.SALEDATE!).toISOString().slice(0, 10)}.`
         : "No tax sale date recorded yet.";
+      const taxSaleIso = hasSaleDate ? new Date(a.SALEDATE!).toISOString().slice(0, 10) : null;
+      const daysLeft = redemptionDeadline
+        ? Math.round(
+            (new Date(`${redemptionDeadline}T00:00:00Z`).getTime() - Date.now()) / 86_400_000,
+          )
+        : null;
+      const redemptionStatus: RedemptionStatus =
+        daysLeft === null
+          ? "unverified"
+          : daysLeft <= 0
+            ? "over"
+            : daysLeft <= 90
+              ? "ending_soon"
+              : "open";
       items.push({
         parcel_id: parcelId,
         normalized_parcel_id: norm,
@@ -497,6 +538,16 @@ async function importDelinquentTaxProperties(retrievedAt: string): Promise<{
         readiness_bucket: cls.readiness_bucket,
         title_instrument: cls.title_instrument,
         redemption_deadline: redemptionDeadline,
+        tax_sale_date: taxSaleIso,
+        tax_sale_date_status: taxSaleIso ? "confirmed" : "unverified",
+        tax_sale_source_url: taxSaleIso ? DELINQUENT_TAX_API_URL : null,
+        redemption_status: redemptionStatus,
+        redemption_status_source: taxSaleIso
+          ? "Estimated from 12-month O.C.G.A. § 48-4-40 window on GIS SALEDATE (barment/redemption not confirmed in court records)"
+          : null,
+        is_post_auction_leftover: false,
+        scheduled_for_auction: false,
+        other_liens_note: getCountyRules("DeKalb County, GA").liensRegistry.flag,
         assessed_value: extractAssessedValue(ias),
         asking_price: null,
         back_taxes: null,
@@ -613,6 +664,14 @@ export async function syncDeKalbCountyDataForUser(
           title_instrument: item.title_instrument,
           acquisition_mode: item.acquisition_mode,
           redemption_deadline: item.redemption_deadline,
+          tax_sale_date: item.tax_sale_date,
+          tax_sale_date_status: item.tax_sale_date_status,
+          tax_sale_source_url: item.tax_sale_source_url,
+          redemption_status: item.redemption_status,
+          redemption_status_source: item.redemption_status_source,
+          is_post_auction_leftover: item.is_post_auction_leftover,
+          scheduled_for_auction: item.scheduled_for_auction,
+          other_liens_note: item.other_liens_note,
           ...(item.assessed_value != null ? { assessed_value: item.assessed_value } : {}),
           ...pricePatch,
           source_name: item.source_name,
@@ -648,6 +707,14 @@ export async function syncDeKalbCountyDataForUser(
         price_source_url: item.price_source_url,
         price_retrieved_at: item.price_retrieved_at,
         redemption_deadline: item.redemption_deadline,
+        tax_sale_date: item.tax_sale_date,
+        tax_sale_date_status: item.tax_sale_date_status,
+        tax_sale_source_url: item.tax_sale_source_url,
+        redemption_status: item.redemption_status,
+        redemption_status_source: item.redemption_status_source,
+        is_post_auction_leftover: item.is_post_auction_leftover,
+        scheduled_for_auction: item.scheduled_for_auction,
+        other_liens_note: item.other_liens_note,
         source_name: item.source_name,
         source_url: item.source_url,
         retrieved_at: item.retrieved_at,

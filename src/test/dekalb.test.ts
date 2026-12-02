@@ -5,17 +5,21 @@ import {
   buildPropertiesCsv,
   calculateAcquisitionCosts,
   classifyDeKalbProperty,
+  computeAllInDeedEstimate,
   computeDiscountScore,
   computeEquityAndInvestment,
   computeRedemptionDeadline,
   evaluatePrimeEstate,
+  getDaysWithCounty,
   getPriceContactGuidance,
   getRedemptionAlertWindow,
   haversineMiles,
+  isQualifyingPrimeEstate,
   normalizeParcelId,
   rankPropertiesByDiscount,
   resolvePriceStatus,
 } from "@/lib/dekalb";
+import { getCountyRules } from "@/lib/county-rules";
 import { parseDrlbListingsHtml } from "@/lib/dekalb-importers.server";
 
 describe("DeKalb County domain rules", () => {
@@ -275,5 +279,59 @@ describe("DeKalb County domain rules", () => {
       sourceName: "DeKalb County GIS — Delinquent Tax & Tax-Sale Parcels",
     });
     expect(tax.phone).toBe("(404) 298-4000");
+  });
+
+  it("filters qualifying Prime Estates, computes days with county, all-in deed estimate, and county rules", () => {
+    const now = new Date("2026-12-02T00:00:00Z");
+    expect(
+      isQualifyingPrimeEstate(
+        {
+          is_post_auction_leftover: true,
+          scheduled_for_auction: false,
+          redemption_status: "over",
+        },
+        now,
+      ).qualifies,
+    ).toBe(true);
+
+    expect(
+      isQualifyingPrimeEstate(
+        {
+          is_post_auction_leftover: false,
+          scheduled_for_auction: false,
+          redemption_status: "over",
+        },
+        now,
+      ).qualifies,
+    ).toBe(false);
+
+    expect(
+      isQualifyingPrimeEstate(
+        {
+          is_post_auction_leftover: true,
+          scheduled_for_auction: true,
+          redemption_status: "over",
+        },
+        now,
+      ).qualifies,
+    ).toBe(false);
+
+    expect(getDaysWithCounty("2025-12-02", now)).toBe(365);
+
+    const est = computeAllInDeedEstimate({
+      askingPrice: 30000,
+      backTaxes: 2000,
+      additionalTaxLiens: 1500,
+      closingCosts: 2500,
+      priceStatus: "owner_entered",
+      titleInstrument: "deed",
+    });
+    expect(est.estimatedAllIn).toBe(36000);
+    expect(est.confidence).toBe("Estimated");
+    expect(est.unconfirmedItems).toContain("Other liens (Check GSCCCA before buying)");
+
+    const rules = getCountyRules("DeKalb County, GA");
+    expect(rules.redemptionLengthMonths).toBe(12);
+    expect(rules.leftoverInventoryHolders).toContain("DeKalb Regional Land Bank Authority (DRLBA)");
   });
 });

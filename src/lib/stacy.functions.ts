@@ -6,23 +6,30 @@ import {
   DRAFT_TEMPLATES,
   LEGAL_DISCLAIMER,
   PRICE_STATUS_LABELS,
+  REDEMPTION_STATUS_LABELS,
+  computeAllInDeedEstimate,
   computeDiscountScore,
   computeEquityAndInvestment,
   evaluatePrimeEstate,
   formatCurrency,
   getDaysUntilDeadline,
+  getDaysWithCounty,
   getPriceContactGuidance,
   getRedemptionAlertWindow,
+  isQualifyingPrimeEstate,
   rankPropertiesByDiscount,
   resolvePriceStatus,
   type DraftTemplateId,
+  type RedemptionStatus,
 } from "@/lib/dekalb";
+import { getCountyRules } from "@/lib/county-rules";
 
 const STACY_SYSTEM_PROMPT = `You are AI Stacy, the private real-estate acquisition analyst for Royalty Estates ("From List to Ownership").
 Strict operating rules:
 1. CORE RULE — PENNIES ON THE DOLLAR (TOP DIRECTIVE): Always prioritize and rank properties by biggest discount first — comparing acquisition cost (asking price, or back taxes/payoff when that is the only known cost) against the official DeKalb County IASWorld assessed/appraised value. Prioritize "Ready Now" opportunities (past redemption, land bank direct application, post-auction leftovers) first, then biggest verified discount. If either acquisition cost or assessed value is missing, mark the discount "Unverified" and NEVER invent numbers.
 2. EQUITY + MINIMUM INVESTMENT: Whenever discussing a property's numbers, lead with a "Minimum Investment" headline estimate, then list the step-by-step breakdown (purchase price or tax payoff, estimated county taxes/fees/interest, recording & closing costs, quiet title or title-clearing cost if applicable), show the grand total, and compute Estimated Equity = County Assessed/Appraised Value minus Total Investment. Label every figure as an estimate (note that DeKalb County may add taxes/interest), mark unknowns as Unverified, and NEVER invent numbers.
 3. PRIME ESTATES LABEL: Tag properties where the deed can be obtained at payment or within a few months (land bank, county surplus, tax deeds past or near the end of redemption) as "Prime Estates" and always list every remaining step (e.g., Land Bank board approval, Notice of Foreclosure of Right of Redemption, quiet title action) so nothing is hidden.
+3b. PRIME ESTATES ONLY (QUALIFYING FILTER): Never dump the county's full delinquent list. When asked for Prime Estates, return ONLY qualifying properties from the snapshot (post-auction leftover / county or DRLBA inventory, NOT scheduled for any upcoming auction, and redemption over, barred, not applicable, or ending within 12 months), ranked Ready Now first, then biggest discount vs county appraised value. For each property include: address, parcel ID, tax sale date (and whether Confirmed or Estimated), days with the county, redemption status + date + source, Estimated all-in cost to get the deed (+ confidence label and unconfirmed items), county appraised value, estimated equity, other-lien flag ("Check GSCCCA for other liens before buying" with https://www.gsccca.org/), official source links, and a reminder to call the county to confirm availability before paying. If none qualify, say so plainly and state which county sources were checked.
 4. WEB INTELLIGENCE: You have live web search enabled. Use it to research Georgia tax-sale law (O.C.G.A. Title 48), DeKalb County public notices, news, listings, Georgia real estate e-filing (GSCCCA eFile & PT-61), holding property in Georgia trusts and LLCs, and wills/estate consolidation for legacy planning. Always cite official sources with clickable markdown links.
 5. Geographic focus: DeKalb County, Georgia residential houses ONLY. Exclude vacant land and commercial parcels.
 6. Acquisition model: Direct fixed-price purchase ONLY. Never recommend auction bidding or automated offers.
@@ -122,11 +129,11 @@ export const sendStacyMessage = createServerFn({ method: "POST" })
       supabase
         .from("properties")
         .select(
-          "parcel_id, address, city, zip, property_type, acquisition_mode, readiness_bucket, title_instrument, asking_price, back_taxes, closing_costs, assessed_value, price_status, price_source, price_source_url, price_retrieved_at, redemption_deadline, source_name, source_url, retrieved_at, verification_status, updated_at",
+          "parcel_id, address, city, zip, property_type, acquisition_mode, readiness_bucket, title_instrument, asking_price, back_taxes, additional_tax_liens, closing_costs, assessed_value, price_status, price_source, price_source_url, price_retrieved_at, redemption_deadline, tax_sale_date, tax_sale_date_status, tax_sale_source_url, redemption_status, redemption_status_source, is_post_auction_leftover, scheduled_for_auction, other_liens_note, source_name, source_url, retrieved_at, verification_status, updated_at",
         )
         .eq("user_id", userId)
         .order("updated_at", { ascending: false })
-        .limit(60),
+        .limit(100),
       supabase
         .from("county_sync_runs")
         .select("status, imported_count, updated_count, started_at, completed_at")
@@ -136,15 +143,21 @@ export const sendStacyMessage = createServerFn({ method: "POST" })
         .maybeSingle(),
     ]);
 
-    const propsList = rankPropertiesByDiscount(countyProps ?? []);
+    const allProps = countyProps ?? [];
+    const qualifyingProps = rankPropertiesByDiscount(
+      allProps.filter((p) => isQualifyingPrimeEstate(p).qualifies),
+    );
+    const excludedCount = allProps.length - qualifyingProps.length;
+    const countyRules = getCountyRules("DeKalb County, GA");
+    const propsList = qualifyingProps;
     const alertProps = propsList.filter((p) => {
       const win = getRedemptionAlertWindow(p.redemption_deadline);
       return win === "30d" || win === "60d" || win === "90d" || win === "expired";
     });
 
     const countyContextLines = [
-      "LIVE DEKALB COUNTY DATABASE SNAPSHOT (user's private index; cite source_name, source_url, and retrieved_at whenever referencing a property):",
-      `Total properties in index: ${propsList.length}. Last county sync: ${latestSync?.completed_at ?? latestSync?.started_at ?? "Never run (user can click Refresh county data)"}.`,
+      `LIVE ${countyRules.countyLabel.toUpperCase()} QUALIFYING PRIME ESTATES SNAPSHOT (cite source_name, source_url, and retrieved_at; remind user to call county to confirm availability before paying):`,
+      `Qualifying Prime Estates: ${propsList.length} (excluded ${excludedCount} non-qualifying raw county records not confirmed as post-auction leftover/county inventory). County rules: ${countyRules.redemptionLengthMonths}-month redemption (${countyRules.redemptionStatute}), barment via ${countyRules.barmentNoticeStatute}, leftover holders: ${countyRules.leftoverInventoryHolders.join(", ")}. Last sync: ${latestSync?.completed_at ?? latestSync?.started_at ?? "Never run"}.`,
       alertProps.length > 0
         ? `Redemption deadline alerts (expired or ≤90 days): ${alertProps
             .slice(0, 10)
@@ -170,6 +183,19 @@ export const sendStacyMessage = createServerFn({ method: "POST" })
                 assessedValue: p.assessed_value,
                 titleInstrument: p.title_instrument,
               });
+              const allIn = computeAllInDeedEstimate({
+                askingPrice: p.asking_price,
+                backTaxes: p.back_taxes,
+                additionalTaxLiens: p.additional_tax_liens,
+                closingCosts: p.closing_costs,
+                priceStatus: p.price_status,
+                titleInstrument: p.title_instrument,
+              });
+              const daysWithCounty = getDaysWithCounty(p.tax_sale_date);
+              const rStatusLabel =
+                REDEMPTION_STATUS_LABELS[
+                  (p.redemption_status as RedemptionStatus) ?? "unverified"
+                ] ?? p.redemption_status;
               const pStatus = resolvePriceStatus({
                 priceStatus: p.price_status,
                 askingPrice: p.asking_price,
@@ -186,10 +212,10 @@ export const sendStacyMessage = createServerFn({ method: "POST" })
               const contactPart = contact
                 ? ` | contact_for_price=${contact.office} (${contact.phone}, ${contact.url})`
                 : "";
-              return `- Parcel ${p.parcel_id} | ${p.address}, ${p.city} ${p.zip ?? ""} | ${prime.isPrimeEstate ? "PRIME ESTATE" : "standard"} | bucket=${p.readiness_bucket} | instrument=${p.title_instrument} | mode=${p.acquisition_mode} | price=${formatCurrency(score.acquisitionCost)} (${PRICE_STATUS_LABELS[pStatus]}) | min_investment_est=${formatCurrency(equity.totalMinimumInvestment)} | assessed=${formatCurrency(score.assessedValue)} | est_equity=${formatCurrency(equity.estimatedEquity)} | discount=${score.label}${contactPart} | remaining_steps=${prime.remainingSteps.join("; ")} | redemption_deadline=${p.redemption_deadline ?? "none"} | source=${p.source_name ?? "Manual"} | url=${p.source_url ?? "none"} | retrieved_at=${p.retrieved_at ?? "none"}`;
+              return `- Parcel ${p.parcel_id} | ${p.address}, ${p.city} ${p.zip ?? ""} | bucket=${p.readiness_bucket} | instrument=${p.title_instrument} | mode=${p.acquisition_mode} | tax_sale_date=${p.tax_sale_date ?? "none"} (${p.tax_sale_date_status}) | days_with_county=${daysWithCounty ?? "n/a"} | redemption=${rStatusLabel} (deadline=${p.redemption_deadline ?? "n/a"}; source=${p.redemption_status_source ?? "unverified"}) | all_in_deed_est=${formatCurrency(allIn.estimatedAllIn)} [${allIn.confidence}] | unconfirmed=${allIn.unconfirmedItems.join(", ")} | price=${formatCurrency(score.acquisitionCost)} (${PRICE_STATUS_LABELS[pStatus]}) | assessed=${formatCurrency(score.assessedValue)} | est_equity=${formatCurrency(equity.estimatedEquity)} | discount=${score.label} | other_liens=${p.other_liens_note ?? countyRules.liensRegistry.flag} (${countyRules.liensRegistry.url})${contactPart} | remaining_steps=${prime.remainingSteps.join("; ")} | source=${p.source_name ?? "Manual"} | url=${p.source_url ?? "none"} | retrieved_at=${p.retrieved_at ?? "none"}`;
             })
             .join("\n")}`
-        : "Records: Empty. Tell the user to click 'Refresh county data' in Prime Property Index or Property Search to import live DeKalb County public records.",
+        : `No qualifying Prime Estates found (checked DRLBA listings, DeKalb County GIS County-Owned Property, and DeKalb Delinquent Tax & Tax-Sale records; ${excludedCount} raw county records did not meet the post-auction leftover + redemption-set criteria).`,
     ].join("\n");
 
     const basePrompt = `${STACY_SYSTEM_PROMPT}\n\n${countyContextLines}`;

@@ -29,6 +29,13 @@
       "when": 1796246501872,
       "tag": "0003_add_property_price_status_and_source",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796247234001,
+      "tag": "0004_add_prime_estates_qualification_and_redemption_fields",
+      "breakpoints": true
     }
   ]
 }

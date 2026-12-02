@@ -20,22 +20,28 @@ import { useAuth } from "@/hooks/useAuth";
 import {
   PRICE_STATUS_LABELS,
   READINESS_BUCKETS,
+  REDEMPTION_STATUS_LABELS,
   TITLE_INSTRUMENTS,
   buildDirectionsUrls,
   buildGoogleListingSearchUrl,
   buildPropertiesCsv,
+  computeAllInDeedEstimate,
   computeDiscountScore,
   downloadBlob,
   evaluatePrimeEstate,
   formatCurrency,
   formatTimestamp,
   getDaysUntilDeadline,
+  getDaysWithCounty,
   getRedemptionAlertWindow,
   haversineMiles,
+  isQualifyingPrimeEstate,
   rankPropertiesByDiscount,
   resolvePriceStatus,
   type ReadinessBucket,
+  type RedemptionStatus,
 } from "@/lib/dekalb";
+import { getCountyRules } from "@/lib/county-rules";
 import { getLatestCountySync, refreshCountyData } from "@/lib/dekalb-sync.functions";
 import { geocodeMissingProperties } from "@/lib/dekalb-geo.functions";
 import { Button } from "@/components/ui/button";
@@ -72,6 +78,7 @@ function PrimeIndexPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [geocoding, setGeocoding] = useState(false);
   const [showMap, setShowMap] = useState(true);
+  const [showAllCountyRecords, setShowAllCountyRecords] = useState(false);
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
   const runRefresh = useServerFn(refreshCountyData);
   const fetchLatestSync = useServerFn(getLatestCountySync);
@@ -162,8 +169,11 @@ function PrimeIndexPage() {
     await queryClient.invalidateQueries({ queryKey: ["properties"] });
   }
 
-  const ranked = rankPropertiesByDiscount(properties);
+  const qualifyingOnly = properties.filter((p) => isQualifyingPrimeEstate(p).qualifies);
+  const visiblePool = showAllCountyRecords ? properties : qualifyingOnly;
+  const ranked = rankPropertiesByDiscount(visiblePool);
   const filtered = bucket === "all" ? ranked : ranked.filter((p) => p.readiness_bucket === bucket);
+  const countyRules = getCountyRules("DeKalb County, GA");
 
   function handleDownloadCsv() {
     if (filtered.length === 0) {
@@ -326,35 +336,47 @@ function PrimeIndexPage() {
           </section>
         )}
 
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => setBucket("all")}
-            className={`rounded-md border px-3 py-1.5 text-xs ${
-              bucket === "all"
-                ? "border-crown bg-accent text-accent-foreground"
-                : "border-border bg-card text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            All ({properties.length})
-          </button>
-          {READINESS_BUCKETS.map((b) => {
-            const count = properties.filter((p) => p.readiness_bucket === b.value).length;
-            return (
-              <button
-                key={b.value}
-                type="button"
-                onClick={() => setBucket(b.value)}
-                className={`rounded-md border px-3 py-1.5 text-xs ${
-                  bucket === b.value
-                    ? "border-crown bg-accent text-accent-foreground"
-                    : "border-border bg-card text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                {b.label} ({count})
-              </button>
-            );
-          })}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setBucket("all")}
+              className={`rounded-md border px-3 py-1.5 text-xs ${
+                bucket === "all"
+                  ? "border-crown bg-accent text-accent-foreground"
+                  : "border-border bg-card text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {showAllCountyRecords ? "All County Records" : "Qualifying Prime Estates"} (
+              {visiblePool.length})
+            </button>
+            {READINESS_BUCKETS.map((b) => {
+              const count = visiblePool.filter((p) => p.readiness_bucket === b.value).length;
+              return (
+                <button
+                  key={b.value}
+                  type="button"
+                  onClick={() => setBucket(b.value)}
+                  className={`rounded-md border px-3 py-1.5 text-xs ${
+                    bucket === b.value
+                      ? "border-crown bg-accent text-accent-foreground"
+                      : "border-border bg-card text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {b.label} ({count})
+                </button>
+              );
+            })}
+          </div>
+          <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={showAllCountyRecords}
+              onChange={(e) => setShowAllCountyRecords(e.target.checked)}
+              className="h-3.5 w-3.5 accent-crown"
+            />
+            Show all county records ({properties.length})
+          </label>
         </div>
 
         {!user ? (
@@ -391,6 +413,19 @@ function PrimeIndexPage() {
                 askingPrice: p.asking_price,
                 backTaxes: p.back_taxes,
               });
+              const allIn = computeAllInDeedEstimate({
+                askingPrice: p.asking_price,
+                backTaxes: p.back_taxes,
+                additionalTaxLiens: p.additional_tax_liens,
+                closingCosts: p.closing_costs,
+                priceStatus: p.price_status,
+                titleInstrument: p.title_instrument,
+              });
+              const daysWithCounty = getDaysWithCounty(p.tax_sale_date);
+              const rStatusLabel =
+                REDEMPTION_STATUS_LABELS[
+                  (p.redemption_status as RedemptionStatus) ?? "unverified"
+                ] ?? p.redemption_status;
               const primeStatus = evaluatePrimeEstate(p);
               const dirs = buildDirectionsUrls({
                 address: p.address,
@@ -443,12 +478,29 @@ function PrimeIndexPage() {
                   </div>
                   <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-muted-foreground">
                     <span>
-                      Cost: {formatCurrency(discount.acquisitionCost)}{" "}
+                      All-in to deed: {formatCurrency(allIn.estimatedAllIn)}{" "}
                       <span className="rounded border border-border px-1.5 py-0.5 font-sans text-[10px] text-foreground">
-                        {PRICE_STATUS_LABELS[priceStatus]}
+                        {allIn.confidence} • {PRICE_STATUS_LABELS[priceStatus]}
                       </span>
                     </span>
                     <span>Assessed: {formatCurrency(discount.assessedValue)}</span>
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+                    <span>Redemption: {rStatusLabel}</span>
+                    {p.tax_sale_date && (
+                      <span>
+                        Tax sale: {p.tax_sale_date} ({p.tax_sale_date_status}
+                        {daysWithCounty != null ? `, ${daysWithCounty}d with county` : ""})
+                      </span>
+                    )}
+                    <a
+                      href={countyRules.liensRegistry.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-crown hover:underline"
+                    >
+                      {countyRules.liensRegistry.flag}
+                    </a>
                   </div>
                   {primeStatus.isPrimeEstate && primeStatus.remainingSteps[0] && (
                     <p className="mt-1.5 text-[11px] text-muted-foreground">

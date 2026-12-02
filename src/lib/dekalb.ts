@@ -1,6 +1,118 @@
 export type ReadinessBucket = "ready_now" | "1_90_days" | "91_365_days" | "unverified";
 export type TitleInstrument = "clear_title" | "deed" | "lien" | "redemption" | "unverified";
 export type PriceStatus = "verified" | "estimated" | "owner_entered" | "unverified";
+export type RedemptionStatus =
+  "open" | "ending_soon" | "over" | "barred" | "not_applicable" | "unverified";
+export type TaxSaleDateStatus = "confirmed" | "estimated" | "unverified";
+export type AllInConfidence = "Verified" | "Estimated" | "Unverified";
+
+export const REDEMPTION_STATUS_LABELS: Record<RedemptionStatus, string> = {
+  open: "Open",
+  ending_soon: "Ending soon",
+  over: "Over",
+  barred: "Barred (O.C.G.A. § 48-4-45)",
+  not_applicable: "Direct inventory (No redemption)",
+  unverified: "Unverified",
+};
+
+export function getDaysWithCounty(
+  taxSaleDate: string | null | undefined,
+  now: Date = new Date(),
+): number | null {
+  if (!taxSaleDate) return null;
+  const parsed = new Date(`${taxSaleDate.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const diff = Math.floor((todayUtc - parsed.getTime()) / 86_400_000);
+  return diff >= 0 ? diff : null;
+}
+
+export interface QualifyingCheckInput {
+  is_post_auction_leftover?: boolean | null | undefined;
+  scheduled_for_auction?: boolean | null | undefined;
+  redemption_status?: string | null | undefined;
+  redemption_deadline?: string | null | undefined;
+}
+
+export function isQualifyingPrimeEstate(
+  input: QualifyingCheckInput,
+  now: Date = new Date(),
+): { qualifies: boolean; reasons: string[] } {
+  const reasons: string[] = [];
+
+  if (input.is_post_auction_leftover !== true) {
+    reasons.push("Not confirmed as post-auction leftover / county or DRLBA inventory");
+  }
+  if (input.scheduled_for_auction === true) {
+    reasons.push("Scheduled for upcoming tax sale/auction");
+  }
+
+  const status = input.redemption_status ?? "unverified";
+  const daysLeft = getDaysUntilDeadline(input.redemption_deadline, now);
+  const redemptionSet =
+    status === "over" ||
+    status === "barred" ||
+    status === "not_applicable" ||
+    ((status === "open" || status === "ending_soon") && daysLeft !== null && daysLeft <= 365);
+
+  if (!redemptionSet) {
+    reasons.push("Redemption status not confirmed as over, barred, or ending within 12 months");
+  }
+
+  return { qualifies: reasons.length === 0, reasons };
+}
+
+export interface AllInDeedEstimate {
+  estimatedAllIn: number | null;
+  confidence: AllInConfidence;
+  unconfirmedItems: string[];
+}
+
+export function computeAllInDeedEstimate(input: {
+  askingPrice: number | null | undefined;
+  backTaxes: number | null | undefined;
+  additionalTaxLiens?: number | null | undefined;
+  closingCosts: number | null | undefined;
+  titleClearingCost?: number | null | undefined;
+  priceStatus?: string | null | undefined;
+  titleInstrument: string;
+}): AllInDeedEstimate {
+  const pos = (v: number | null | undefined): number | null =>
+    v != null && Number.isFinite(v) && v > 0 ? v : null;
+
+  const asking = pos(input.askingPrice);
+  const taxes = pos(input.backTaxes);
+  const extraLiens = pos(input.additionalTaxLiens);
+  const closing = pos(input.closingCosts);
+  const titleClear = pos(input.titleClearingCost);
+  const baseCost = asking ?? taxes;
+  const needsTitleClear = input.titleInstrument !== "clear_title";
+
+  const unconfirmedItems: string[] = [];
+  if (baseCost === null) unconfirmedItems.push("Asking price / tax payoff");
+  if (extraLiens === null) unconfirmedItems.push("Additional delinquent tax years / FiFas");
+  if (closing === null) unconfirmedItems.push("Recording & closing fees");
+  if (needsTitleClear && titleClear === null) {
+    unconfirmedItems.push("Quiet title / barment notice fees");
+  }
+  unconfirmedItems.push("Other liens (Check GSCCCA before buying)");
+
+  if (baseCost === null) {
+    return { estimatedAllIn: null, confidence: "Unverified", unconfirmedItems };
+  }
+
+  const total =
+    baseCost +
+    (asking !== null && taxes !== null ? taxes : 0) +
+    (extraLiens ?? 0) +
+    (closing ?? 0) +
+    (needsTitleClear ? (titleClear ?? 0) : 0);
+
+  const confidence: AllInConfidence =
+    input.priceStatus === "verified" && unconfirmedItems.length <= 1 ? "Verified" : "Estimated";
+
+  return { estimatedAllIn: total, confidence, unconfirmedItems };
+}
 
 export const PRICE_STATUS_LABELS: Record<PriceStatus, string> = {
   verified: "Verified (official source)",
