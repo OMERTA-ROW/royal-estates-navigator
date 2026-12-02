@@ -1,6 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/integrations/supabase/types";
-import { classifyDeKalbProperty, computeRedemptionDeadline, normalizeParcelId } from "@/lib/dekalb";
+import {
+  classifyDeKalbProperty,
+  computeRedemptionDeadline,
+  normalizeParcelId,
+  type PriceStatus,
+} from "@/lib/dekalb";
 
 export const DRLB_LISTINGS_URL = "https://drlb.org/property-listings";
 export const COUNTY_OWNED_API_URL =
@@ -24,6 +29,12 @@ export interface ImportedPropertyCandidate {
   title_instrument: "clear_title" | "deed" | "lien" | "redemption" | "unverified";
   redemption_deadline: string | null;
   assessed_value: number | null;
+  asking_price: number | null;
+  back_taxes: number | null;
+  price_status: PriceStatus;
+  price_source: string | null;
+  price_source_url: string | null;
+  price_retrieved_at: string | null;
   source_name: string;
   source_url: string;
   retrieved_at: string;
@@ -61,12 +72,23 @@ function parseAddressParts(rawAddress: string): {
   return { address: cleaned, city: "Decatur", zip };
 }
 
+function extractDollarAmount(text: string): number | null {
+  const match = text.match(
+    /(?:price|minimum\s*offer|disposition\s*price|opening\s*bid|minimum\s*bid|payoff|redemption)[^$]{0,24}\$([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{3,7})(?:\.\d{2})?/i,
+  );
+  const raw = match?.[1] ?? text.match(/\$([0-9]{1,3}(?:,[0-9]{3})+)(?:\.\d{2})?/)?.[1];
+  if (!raw) return null;
+  const num = Number(raw.replace(/,/g, ""));
+  return Number.isFinite(num) && num >= 500 ? Math.round(num) : null;
+}
+
 export function parseDrlbListingsHtml(html: string): Array<{
   parcelId: string;
   address: string;
   city: string;
   zip: string | null;
   underLegalReview: boolean;
+  listedPrice: number | null;
 }> {
   const paragraphs = Array.from(html.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/gi)).map((m) =>
     (m[1] ?? "")
@@ -83,6 +105,7 @@ export function parseDrlbListingsHtml(html: string): Array<{
     city: string;
     zip: string | null;
     underLegalReview: boolean;
+    listedPrice: number | null;
   }> = [];
 
   for (let i = 0; i < paragraphs.length; i++) {
@@ -95,12 +118,16 @@ export function parseDrlbListingsHtml(html: string): Array<{
     if (!prevLine || /UNDER\s+LEGAL\s+REVIEW/i.test(prevLine)) continue;
     const underLegalReview = prevLine.startsWith("*");
     const parts = parseAddressParts(prevLine);
+    const nextLine = paragraphs[i + 1] ?? "";
+    const listedPrice =
+      extractDollarAmount(line) ?? extractDollarAmount(prevLine) ?? extractDollarAmount(nextLine);
     results.push({
       parcelId: parcelMatch[1].replace(/\s+/g, " ").trim(),
       address: parts.address,
       city: parts.city,
       zip: parts.zip,
       underLegalReview,
+      listedPrice,
     });
   }
   return results;
@@ -221,11 +248,18 @@ async function importDrlbProperties(retrievedAt: string): Promise<{
         title_instrument: cls.title_instrument,
         redemption_deadline: null,
         assessed_value: extractAssessedValue(ias),
+        asking_price: row.listedPrice,
+        back_taxes: null,
+        price_status: row.listedPrice != null ? "verified" : "unverified",
+        price_source:
+          row.listedPrice != null ? "DeKalb Regional Land Bank Authority (DRLBA)" : null,
+        price_source_url: row.listedPrice != null ? DRLB_LISTINGS_URL : null,
+        price_retrieved_at: row.listedPrice != null ? retrievedAt : null,
         source_name: "DeKalb Regional Land Bank Authority (DRLBA)",
         source_url: DRLB_LISTINGS_URL,
         retrieved_at: retrievedAt,
         verification_status: row.underLegalReview ? "under_legal_review" : "public_record_imported",
-        notes: `${row.underLegalReview ? "Flagged UNDER LEGAL REVIEW on DRLBA site. " : ""}${floorNote} Asking price unverified (proposal-based non-auction sale).`,
+        notes: `${row.underLegalReview ? "Flagged UNDER LEGAL REVIEW on DRLBA site. " : ""}${floorNote} ${row.listedPrice != null ? `Listed DRLBA price: $${row.listedPrice.toLocaleString()}.` : "No fixed price posted on drlb.org (proposal-based sale — contact DRLBA at (404) 371-2041)."}`,
       };
     });
 
@@ -331,11 +365,17 @@ async function importCountyOwnedResidential(retrievedAt: string): Promise<{
         title_instrument: cls.title_instrument,
         redemption_deadline: null,
         assessed_value: extractAssessedValue(ias),
+        asking_price: null,
+        back_taxes: null,
+        price_status: "unverified",
+        price_source: null,
+        price_source_url: null,
+        price_retrieved_at: null,
         source_name: "DeKalb County GIS — County-Owned Property",
         source_url: COUNTY_OWNED_API_URL,
         retrieved_at: retrievedAt,
         verification_status: "public_record_imported",
-        notes: `Owner: ${a.OWNER ?? "DEKALB COUNTY"}. Zoning: ${a.ZONING ?? "Unverified"}. ${deedRef}Fixed price unverified until GIS surplus appraisal.`,
+        notes: `Owner: ${a.OWNER ?? "DEKALB COUNTY"}. Zoning: ${a.ZONING ?? "Unverified"}. ${deedRef}Fixed price not published in GIS FeatureServer — contact DeKalb County GIS at (404) 371-2257 for O.C.G.A. § 36-9-3 surplus appraisal.`,
       });
     }
 
@@ -458,11 +498,17 @@ async function importDelinquentTaxProperties(retrievedAt: string): Promise<{
         title_instrument: cls.title_instrument,
         redemption_deadline: redemptionDeadline,
         assessed_value: extractAssessedValue(ias),
+        asking_price: null,
+        back_taxes: null,
+        price_status: "unverified",
+        price_source: null,
+        price_source_url: null,
+        price_retrieved_at: null,
         source_name: "DeKalb County GIS — Delinquent Tax & Tax-Sale Parcels",
         source_url: DELINQUENT_TAX_API_URL,
         retrieved_at: retrievedAt,
         verification_status: "public_record_imported",
-        notes: `${saleDateText} Tax Year: ${a.TAXYR ?? "Unverified"}. Case Status: ${a.CASESTAT ?? "Unverified"}. Price & payoff unverified — confirm with DeKalb Tax Commissioner.`,
+        notes: `${saleDateText} Tax Year: ${a.TAXYR ?? "Unverified"}. Case Status: ${a.CASESTAT ?? "Unverified"}. Payoff/FiFa & opening bid not in GIS polygon feed — contact DeKalb Tax Commissioner at (404) 298-4000.`,
       });
     }
 
@@ -534,20 +580,32 @@ export async function syncDeKalbCountyDataForUser(
 
   const { data: existingRows } = await supabase
     .from("properties")
-    .select("id, normalized_parcel_id")
+    .select("id, normalized_parcel_id, price_status")
     .eq("user_id", userId);
 
-  const existingMap = new Map<string, string>();
+  const existingMap = new Map<string, { id: string; price_status: string }>();
   for (const row of existingRows ?? []) {
-    existingMap.set(row.normalized_parcel_id, row.id);
+    existingMap.set(row.normalized_parcel_id, { id: row.id, price_status: row.price_status });
   }
 
   let importedCount = 0;
   let updatedCount = 0;
 
   for (const { item, report } of allByNorm.values()) {
-    const existingId = existingMap.get(item.normalized_parcel_id);
-    if (existingId) {
+    const existing = existingMap.get(item.normalized_parcel_id);
+    if (existing) {
+      const preserveOwnerPrice = existing.price_status === "owner_entered";
+      const pricePatch =
+        !preserveOwnerPrice && item.price_status !== "unverified"
+          ? {
+              asking_price: item.asking_price,
+              ...(item.back_taxes != null ? { back_taxes: item.back_taxes } : {}),
+              price_status: item.price_status,
+              price_source: item.price_source,
+              price_source_url: item.price_source_url,
+              price_retrieved_at: item.price_retrieved_at,
+            }
+          : {};
       const { error } = await supabase
         .from("properties")
         .update({
@@ -556,12 +614,13 @@ export async function syncDeKalbCountyDataForUser(
           acquisition_mode: item.acquisition_mode,
           redemption_deadline: item.redemption_deadline,
           ...(item.assessed_value != null ? { assessed_value: item.assessed_value } : {}),
+          ...pricePatch,
           source_name: item.source_name,
           source_url: item.source_url,
           retrieved_at: item.retrieved_at,
           updated_at: retrievedAt,
         })
-        .eq("id", existingId)
+        .eq("id", existing.id)
         .eq("user_id", userId);
       if (!error) {
         updatedCount += 1;
@@ -581,8 +640,13 @@ export async function syncDeKalbCountyDataForUser(
         acquisition_mode: item.acquisition_mode,
         readiness_bucket: item.readiness_bucket,
         title_instrument: item.title_instrument,
-        asking_price: null,
+        asking_price: item.asking_price,
+        back_taxes: item.back_taxes,
         assessed_value: item.assessed_value,
+        price_status: item.price_status,
+        price_source: item.price_source,
+        price_source_url: item.price_source_url,
+        price_retrieved_at: item.price_retrieved_at,
         redemption_deadline: item.redemption_deadline,
         source_name: item.source_name,
         source_url: item.source_url,
@@ -607,7 +671,7 @@ export async function syncDeKalbCountyDataForUser(
     status,
     imported_count: importedCount,
     updated_count: updatedCount,
-    sources_summary: sources as unknown as Json,
+    sources_summary: sources as unknown as NonNullable<Json>,
     started_at: retrievedAt,
     completed_at: new Date().toISOString(),
   });

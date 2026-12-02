@@ -183,6 +183,10 @@ export type Database = {
           normalized_parcel_id: string
           notes: string | null
           parcel_id: string
+          price_retrieved_at: string | null
+          price_source: string | null
+          price_source_url: string | null
+          price_status: string
           property_type: string
           readiness_bucket: string
           redemption_deadline: string | null
@@ -216,6 +220,10 @@ export type Database = {
           normalized_parcel_id: string
           notes?: string | null
           parcel_id: string
+          price_retrieved_at?: string | null
+          price_source?: string | null
+          price_source_url?: string | null
+          price_status?: string
           property_type?: string
           readiness_bucket?: string
           redemption_deadline?: string | null
@@ -248,6 +256,10 @@ export type Database = {
           normalized_parcel_id?: string
           notes?: string | null
           parcel_id?: string
+          price_retrieved_at?: string | null
+          price_source?: string | null
+          price_source_url?: string | null
+          price_status?: string
           property_type?: string
           readiness_bucket?: string
           redemption_deadline?: string | null

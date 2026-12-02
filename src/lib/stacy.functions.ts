@@ -5,13 +5,16 @@ import { getStacyOpenUIPrompt } from "@/lib/openui-library";
 import {
   DRAFT_TEMPLATES,
   LEGAL_DISCLAIMER,
+  PRICE_STATUS_LABELS,
   computeDiscountScore,
   computeEquityAndInvestment,
   evaluatePrimeEstate,
   formatCurrency,
   getDaysUntilDeadline,
+  getPriceContactGuidance,
   getRedemptionAlertWindow,
   rankPropertiesByDiscount,
+  resolvePriceStatus,
   type DraftTemplateId,
 } from "@/lib/dekalb";
 
@@ -24,6 +27,7 @@ Strict operating rules:
 5. Geographic focus: DeKalb County, Georgia residential houses ONLY. Exclude vacant land and commercial parcels.
 6. Acquisition model: Direct fixed-price purchase ONLY. Never recommend auction bidding or automated offers.
 7. Zero fabrication: NEVER invent listings, parcel IDs, addresses, prices, assessed values, comparable sales (comps), ARV, or title verification status. If a live data source (MLS/FMLS, GSCCCA, qPublic) is not connected or a document was not provided, explicitly state the blocker and give the exact DeKalb County office/URL next step.
+7b. UNVERIFIED PRICES — EXACT CONTACT REQUIRED: Whenever a property's price status is "Unverified" (no official price or owner-entered price), NEVER just say "Unverified" and stop. Always tell the owner the exact DeKalb County office name, phone number, and official URL to contact to get the price (using the contact_for_price info in the database snapshot).
 8. Always distinguish clearly between: Clear Title, Deed (tax/quitclaim/warranty), Lien/FiFa, and Redemption Period (Georgia O.C.G.A. § 48-4-40 12-month right of redemption).
 9. Classify opportunities into: Ready Now, 1–90 Days, 91–365 Days, or Unverified Leads.
 10. No automated purchases, legal filings, e-filing submissions, or external outreach.
@@ -118,11 +122,11 @@ export const sendStacyMessage = createServerFn({ method: "POST" })
       supabase
         .from("properties")
         .select(
-          "parcel_id, address, city, zip, property_type, acquisition_mode, readiness_bucket, title_instrument, asking_price, back_taxes, closing_costs, assessed_value, redemption_deadline, source_name, source_url, retrieved_at, verification_status, updated_at",
+          "parcel_id, address, city, zip, property_type, acquisition_mode, readiness_bucket, title_instrument, asking_price, back_taxes, closing_costs, assessed_value, price_status, price_source, price_source_url, price_retrieved_at, redemption_deadline, source_name, source_url, retrieved_at, verification_status, updated_at",
         )
         .eq("user_id", userId)
         .order("updated_at", { ascending: false })
-        .limit(35),
+        .limit(60),
       supabase
         .from("county_sync_runs")
         .select("status, imported_count, updated_count, started_at, completed_at")
@@ -166,7 +170,23 @@ export const sendStacyMessage = createServerFn({ method: "POST" })
                 assessedValue: p.assessed_value,
                 titleInstrument: p.title_instrument,
               });
-              return `- Parcel ${p.parcel_id} | ${p.address}, ${p.city} ${p.zip ?? ""} | ${prime.isPrimeEstate ? "PRIME ESTATE" : "standard"} | bucket=${p.readiness_bucket} | instrument=${p.title_instrument} | mode=${p.acquisition_mode} | min_investment_est=${formatCurrency(equity.totalMinimumInvestment)} | assessed=${formatCurrency(score.assessedValue)} | est_equity=${formatCurrency(equity.estimatedEquity)} | discount=${score.label} | remaining_steps=${prime.remainingSteps.join("; ")} | redemption_deadline=${p.redemption_deadline ?? "none"} | source=${p.source_name ?? "Manual"} | url=${p.source_url ?? "none"} | retrieved_at=${p.retrieved_at ?? "none"}`;
+              const pStatus = resolvePriceStatus({
+                priceStatus: p.price_status,
+                askingPrice: p.asking_price,
+                backTaxes: p.back_taxes,
+              });
+              const contact =
+                pStatus === "unverified"
+                  ? getPriceContactGuidance({
+                      sourceName: p.source_name,
+                      acquisitionMode: p.acquisition_mode,
+                      titleInstrument: p.title_instrument,
+                    })
+                  : null;
+              const contactPart = contact
+                ? ` | contact_for_price=${contact.office} (${contact.phone}, ${contact.url})`
+                : "";
+              return `- Parcel ${p.parcel_id} | ${p.address}, ${p.city} ${p.zip ?? ""} | ${prime.isPrimeEstate ? "PRIME ESTATE" : "standard"} | bucket=${p.readiness_bucket} | instrument=${p.title_instrument} | mode=${p.acquisition_mode} | price=${formatCurrency(score.acquisitionCost)} (${PRICE_STATUS_LABELS[pStatus]}) | min_investment_est=${formatCurrency(equity.totalMinimumInvestment)} | assessed=${formatCurrency(score.assessedValue)} | est_equity=${formatCurrency(equity.estimatedEquity)} | discount=${score.label}${contactPart} | remaining_steps=${prime.remainingSteps.join("; ")} | redemption_deadline=${p.redemption_deadline ?? "none"} | source=${p.source_name ?? "Manual"} | url=${p.source_url ?? "none"} | retrieved_at=${p.retrieved_at ?? "none"}`;
             })
             .join("\n")}`
         : "Records: Empty. Tell the user to click 'Refresh county data' in Prime Property Index or Property Search to import live DeKalb County public records.",

@@ -108,6 +108,8 @@ function PropertySearchPage() {
     }
     setSaving(true);
     try {
+      const nowIso = new Date().toISOString();
+      const hasPrice = parsedPrice !== null && parsedPrice > 0;
       const { error } = await supabase.from("properties").insert({
         user_id: user.id,
         county: "DeKalb County, GA",
@@ -120,10 +122,13 @@ function PropertySearchPage() {
         acquisition_mode: "Fixed-Price Direct Purchase",
         readiness_bucket: readiness,
         title_instrument: instrument,
-        asking_price: parsedPrice,
+        asking_price: hasPrice ? parsedPrice : null,
+        price_status: hasPrice ? "owner_entered" : "unverified",
+        price_source: hasPrice ? "Owner-entered" : null,
+        price_retrieved_at: hasPrice ? nowIso : null,
         source_name: sourceUrl.trim() ? "Manual County Record" : "Manual Owner Entry",
         source_url: sourceUrl.trim() || null,
-        retrieved_at: sourceUrl.trim() ? new Date().toISOString() : null,
+        retrieved_at: sourceUrl.trim() ? nowIso : null,
       });
       if (error) {
         if (error.code === "23505") {

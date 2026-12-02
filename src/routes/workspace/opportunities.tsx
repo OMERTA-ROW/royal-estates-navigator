@@ -5,10 +5,12 @@ import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import {
+  PRICE_STATUS_LABELS,
   READINESS_BUCKETS,
   formatCurrency,
   getDaysUntilDeadline,
   getRedemptionAlertWindow,
+  resolvePriceStatus,
   type RedemptionAlertWindow,
 } from "@/lib/dekalb";
 
@@ -135,8 +137,21 @@ function OpportunitiesPage() {
                         className="flex items-center justify-between rounded-lg border border-border/60 bg-background/60 px-3 py-2 text-xs hover:border-crown/50"
                       >
                         <span className="truncate text-foreground">{p.address}</span>
-                        <span className="font-mono text-crown">
-                          {formatCurrency(p.asking_price)}
+                        <span className="shrink-0 font-mono text-crown">
+                          {formatCurrency(p.asking_price ?? p.back_taxes)}{" "}
+                          <span className="font-sans text-[10px] text-muted-foreground">
+                            (
+                            {
+                              PRICE_STATUS_LABELS[
+                                resolvePriceStatus({
+                                  priceStatus: p.price_status,
+                                  askingPrice: p.asking_price,
+                                  backTaxes: p.back_taxes,
+                                })
+                              ]
+                            }
+                            )
+                          </span>
                         </span>
                       </Link>
                     ))

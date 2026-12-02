@@ -9,10 +9,12 @@ import {
   computeEquityAndInvestment,
   computeRedemptionDeadline,
   evaluatePrimeEstate,
+  getPriceContactGuidance,
   getRedemptionAlertWindow,
   haversineMiles,
   normalizeParcelId,
   rankPropertiesByDiscount,
+  resolvePriceStatus,
 } from "@/lib/dekalb";
 import { parseDrlbListingsHtml } from "@/lib/dekalb-importers.server";
 
@@ -95,6 +97,7 @@ describe("DeKalb County domain rules", () => {
       city: "DECATUR",
       zip: "30032",
       underLegalReview: true,
+      listedPrice: null,
     });
   });
 
@@ -247,5 +250,30 @@ describe("DeKalb County domain rules", () => {
     expect(unverified.totalMinimumInvestment).toBeNull();
     expect(unverified.estimatedEquity).toBeNull();
     expect(unverified.hasUnverifiedSteps).toBe(true);
+  });
+
+  it("resolves price status and provides exact county contact guidance when unverified", () => {
+    expect(resolvePriceStatus({ priceStatus: "verified", askingPrice: 45000 })).toBe("verified");
+    expect(resolvePriceStatus({ priceStatus: "owner_entered", askingPrice: 38000 })).toBe(
+      "owner_entered",
+    );
+    expect(resolvePriceStatus({ priceStatus: "unverified", backTaxes: 4200 })).toBe("estimated");
+    expect(resolvePriceStatus({ priceStatus: "unverified", askingPrice: null })).toBe("unverified");
+
+    const drlb = getPriceContactGuidance({
+      sourceName: "DeKalb Regional Land Bank Authority (DRLBA)",
+    });
+    expect(drlb.phone).toBe("(404) 371-2041");
+    expect(drlb.url).toContain("drlb.org");
+
+    const county = getPriceContactGuidance({
+      sourceName: "DeKalb County GIS — County-Owned Property",
+    });
+    expect(county.phone).toBe("(404) 371-2257");
+
+    const tax = getPriceContactGuidance({
+      sourceName: "DeKalb County GIS — Delinquent Tax & Tax-Sale Parcels",
+    });
+    expect(tax.phone).toBe("(404) 298-4000");
   });
 });

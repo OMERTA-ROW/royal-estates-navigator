@@ -22,6 +22,13 @@
       "when": 1796238748291,
       "tag": "0002_add_assessed_value_and_geocode_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796246501872,
+      "tag": "0003_add_property_price_status_and_source",
+      "breakpoints": true
     }
   ]
 }

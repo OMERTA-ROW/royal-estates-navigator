@@ -18,6 +18,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import {
   LEGAL_DISCLAIMER,
+  PRICE_STATUS_LABELS,
   READINESS_BUCKETS,
   TITLE_INSTRUMENTS,
   buildDirectionsUrls,
@@ -28,6 +29,8 @@ import {
   evaluatePrimeEstate,
   formatCurrency,
   formatTimestamp,
+  getPriceContactGuidance,
+  resolvePriceStatus,
 } from "@/lib/dekalb";
 import { getPropertyStreetView } from "@/lib/dekalb-geo.functions";
 import { Button } from "@/components/ui/button";
@@ -113,6 +116,20 @@ function PropertyDetailPage() {
   });
 
   const primeStatus = property ? evaluatePrimeEstate(property) : null;
+  const priceStatus = property
+    ? resolvePriceStatus({
+        priceStatus: property.price_status,
+        askingPrice: effectiveAsking > 0 ? effectiveAsking : null,
+        backTaxes: effectiveTaxes > 0 ? effectiveTaxes : null,
+      })
+    : "unverified";
+  const priceContact = property
+    ? getPriceContactGuidance({
+        sourceName: property.source_name,
+        acquisitionMode: property.acquisition_mode,
+        titleInstrument: property.title_instrument,
+      })
+    : null;
   const equityModel = property
     ? computeEquityAndInvestment({
         askingPrice: effectiveAsking > 0 ? effectiveAsking : null,
@@ -141,21 +158,41 @@ function PropertyDetailPage() {
       toast.error(calc.error ?? "Invalid cost values.");
       return;
     }
+    const nowIso = new Date().toISOString();
+    const nextAsking = effectiveAsking > 0 ? effectiveAsking : null;
+    const nextTaxes = effectiveTaxes > 0 ? effectiveTaxes : null;
+    const nextClosing = effectiveClosing > 0 ? effectiveClosing : null;
+    const nextPriceStatus =
+      nextAsking !== null ? "owner_entered" : nextTaxes !== null ? "estimated" : "unverified";
+
     const { error } = await supabase
       .from("properties")
       .update({
-        asking_price: effectiveAsking,
+        asking_price: nextAsking,
         estimated_rehab: effectiveRehab,
-        back_taxes: effectiveTaxes,
-        closing_costs: effectiveClosing,
-        updated_at: new Date().toISOString(),
+        back_taxes: nextTaxes,
+        closing_costs: nextClosing,
+        price_status: nextPriceStatus,
+        price_source:
+          nextPriceStatus === "owner_entered"
+            ? "Owner-entered"
+            : nextPriceStatus === "estimated"
+              ? "Tax payoff estimate"
+              : null,
+        price_source_url: null,
+        price_retrieved_at: nextPriceStatus !== "unverified" ? nowIso : null,
+        updated_at: nowIso,
       })
       .eq("id", property.id);
     if (error) {
       toast.error(error.message);
       return;
     }
-    toast.success("Acquisition cost numbers saved");
+    toast.success(
+      nextPriceStatus === "owner_entered"
+        ? "Owner-entered price and costs saved"
+        : "Acquisition cost numbers saved",
+    );
     await queryClient.invalidateQueries({ queryKey: ["property", propertyId] });
     await queryClient.invalidateQueries({ queryKey: ["properties"] });
   }
@@ -287,6 +324,14 @@ function PropertyDetailPage() {
                   </p>
                 </div>
                 <div>
+                  <span className="text-[11px] text-muted-foreground">
+                    Sale Price ({PRICE_STATUS_LABELS[priceStatus]})
+                  </span>
+                  <p className="font-mono font-medium text-crown">
+                    {formatCurrency(property.asking_price ?? property.back_taxes)}
+                  </p>
+                </div>
+                <div>
                   <span className="text-[11px] text-muted-foreground">Pennies-on-the-Dollar</span>
                   <p className="font-mono font-medium text-crown">
                     {
@@ -298,13 +343,26 @@ function PropertyDetailPage() {
                     }
                   </p>
                 </div>
-                <div>
-                  <span className="text-[11px] text-muted-foreground">Redemption Deadline</span>
-                  <p className="font-mono font-medium text-foreground">
-                    {property.redemption_deadline ?? "None / Unverified"}
+              </div>
+              {priceStatus === "unverified" && priceContact && (
+                <div className="mt-3 rounded-lg border border-crown/30 bg-background/60 p-3 text-xs">
+                  <p className="font-medium text-foreground">
+                    Price not published online — contact {priceContact.office}
+                  </p>
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    {priceContact.instruction} Phone:{" "}
+                    <span className="font-mono text-foreground">{priceContact.phone}</span> •{" "}
+                    <a
+                      href={priceContact.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-crown hover:underline"
+                    >
+                      Official page
+                    </a>
                   </p>
                 </div>
-              </div>
+              )}
               {streetView?.available && streetView.dataUrl && (
                 <div className="mt-4 overflow-hidden rounded-lg border border-border">
                   <img
@@ -405,8 +463,12 @@ function PropertyDetailPage() {
             <section className="rounded-xl border border-border bg-card/80 p-5">
               <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
                 <Calculator className="h-4 w-4 text-crown" />
-                Acquisition Cost Calculator
+                Acquisition Cost Calculator &amp; Manual Price Override
               </h2>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                Enter an asking price and closing costs you received by phone or email. Saving marks
+                the price as Owner-entered and recalculates Minimum Investment and Estimated Equity.
+              </p>
               <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="space-y-1 text-xs">
                   <span className="text-muted-foreground">Fixed Purchase Price ($)</span>

@@ -18,6 +18,7 @@ import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import {
+  PRICE_STATUS_LABELS,
   READINESS_BUCKETS,
   TITLE_INSTRUMENTS,
   buildDirectionsUrls,
@@ -32,6 +33,7 @@ import {
   getRedemptionAlertWindow,
   haversineMiles,
   rankPropertiesByDiscount,
+  resolvePriceStatus,
   type ReadinessBucket,
 } from "@/lib/dekalb";
 import { getLatestCountySync, refreshCountyData } from "@/lib/dekalb-sync.functions";
@@ -384,6 +386,11 @@ function PrimeIndexPage() {
                 backTaxes: p.back_taxes,
                 assessedValue: p.assessed_value,
               });
+              const priceStatus = resolvePriceStatus({
+                priceStatus: p.price_status,
+                askingPrice: p.asking_price,
+                backTaxes: p.back_taxes,
+              });
               const primeStatus = evaluatePrimeEstate(p);
               const dirs = buildDirectionsUrls({
                 address: p.address,
@@ -435,7 +442,12 @@ function PrimeIndexPage() {
                     </span>
                   </div>
                   <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-muted-foreground">
-                    <span>Cost: {formatCurrency(discount.acquisitionCost)}</span>
+                    <span>
+                      Cost: {formatCurrency(discount.acquisitionCost)}{" "}
+                      <span className="rounded border border-border px-1.5 py-0.5 font-sans text-[10px] text-foreground">
+                        {PRICE_STATUS_LABELS[priceStatus]}
+                      </span>
+                    </span>
                     <span>Assessed: {formatCurrency(discount.assessedValue)}</span>
                   </div>
                   {primeStatus.isPrimeEstate && primeStatus.remainingSteps[0] && (

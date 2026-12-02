@@ -1,5 +1,75 @@
 export type ReadinessBucket = "ready_now" | "1_90_days" | "91_365_days" | "unverified";
 export type TitleInstrument = "clear_title" | "deed" | "lien" | "redemption" | "unverified";
+export type PriceStatus = "verified" | "estimated" | "owner_entered" | "unverified";
+
+export const PRICE_STATUS_LABELS: Record<PriceStatus, string> = {
+  verified: "Verified (official source)",
+  estimated: "Estimated",
+  owner_entered: "Owner-entered",
+  unverified: "Unverified",
+};
+
+export function resolvePriceStatus(input: {
+  priceStatus?: string | null | undefined;
+  askingPrice?: number | null | undefined;
+  backTaxes?: number | null | undefined;
+}): PriceStatus {
+  const asking =
+    input.askingPrice != null && Number.isFinite(input.askingPrice) && input.askingPrice > 0
+      ? input.askingPrice
+      : null;
+  const taxes =
+    input.backTaxes != null && Number.isFinite(input.backTaxes) && input.backTaxes > 0
+      ? input.backTaxes
+      : null;
+
+  if (input.priceStatus === "verified" && asking !== null) return "verified";
+  if (input.priceStatus === "owner_entered" && asking !== null) return "owner_entered";
+  if (input.priceStatus === "estimated" && (asking !== null || taxes !== null)) return "estimated";
+  if (asking !== null) return "owner_entered";
+  if (taxes !== null) return "estimated";
+  return "unverified";
+}
+
+export interface PriceContactGuidance {
+  office: string;
+  phone: string;
+  url: string;
+  instruction: string;
+}
+
+export function getPriceContactGuidance(input: {
+  sourceName?: string | null | undefined;
+  acquisitionMode?: string | null | undefined;
+  titleInstrument?: string | null | undefined;
+}): PriceContactGuidance {
+  const combined = `${input.sourceName ?? ""} ${input.acquisitionMode ?? ""}`.toLowerCase();
+  if (combined.includes("land bank") || combined.includes("drlba")) {
+    return {
+      office: "DeKalb Regional Land Bank Authority (DRLBA)",
+      phone: "(404) 371-2041",
+      url: "https://drlb.org/property-listings",
+      instruction:
+        "Contact DRLBA to request the current disposition price or minimum proposal amount for this parcel.",
+    };
+  }
+  if (combined.includes("county surplus") || combined.includes("county-owned")) {
+    return {
+      office: "DeKalb County GIS — Surplus & County-Owned Property",
+      phone: "(404) 371-2257",
+      url: "https://dekalbcountyga.gov/departments/gis/surplus-county-property",
+      instruction:
+        "Contact DeKalb County GIS to request the O.C.G.A. § 36-9-3 surplus appraisal and fixed disposition price.",
+    };
+  }
+  return {
+    office: "DeKalb County Tax Commissioner",
+    phone: "(404) 298-4000",
+    url: "https://dekalbtax.org/",
+    instruction:
+      "Contact the DeKalb County Tax Commissioner with the parcel ID for the exact tax payoff / FiFa amount, opening bid, or redemption quote.",
+  };
+}
 
 export const READINESS_BUCKETS: Array<{
   value: ReadinessBucket;
@@ -514,6 +584,7 @@ export interface CsvExportProperty {
   asking_price: number | null;
   back_taxes: number | null;
   assessed_value: number | null;
+  price_status?: string | null;
   redemption_deadline: string | null;
   source_name: string | null;
   source_url: string | null;
@@ -531,6 +602,7 @@ export function buildPropertiesCsv(items: CsvExportProperty[]): string {
     "Title Instrument",
     "Acquisition Mode",
     "Acquisition Cost",
+    "Price Status",
     "County Assessed Value",
     "Discount Score",
     "Redemption Deadline",
@@ -549,6 +621,14 @@ export function buildPropertiesCsv(items: CsvExportProperty[]): string {
       READINESS_BUCKETS.find((b) => b.value === p.readiness_bucket)?.label ?? p.readiness_bucket;
     const titleLabel =
       TITLE_INSTRUMENTS.find((t) => t.value === p.title_instrument)?.label ?? p.title_instrument;
+    const priceStatusLabel =
+      PRICE_STATUS_LABELS[
+        resolvePriceStatus({
+          priceStatus: p.price_status,
+          askingPrice: p.asking_price,
+          backTaxes: p.back_taxes,
+        })
+      ];
     return [
       p.parcel_id,
       p.address,
@@ -559,6 +639,7 @@ export function buildPropertiesCsv(items: CsvExportProperty[]): string {
       titleLabel,
       p.acquisition_mode,
       score.acquisitionCost != null ? score.acquisitionCost : "Unverified",
+      priceStatusLabel,
       score.assessedValue != null ? score.assessedValue : "Unverified",
       score.label,
       p.redemption_deadline ?? "",
