@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Mic, MicOff, Paperclip, X, ShieldAlert } from "lucide-react";
+import { LayoutGrid, Mic, MicOff, Paperclip, X, ShieldAlert } from "lucide-react";
 import {
   Conversation,
   ConversationContent,
   ConversationScrollButton,
 } from "@/components/ai-elements/conversation";
-import { Message, MessageContent, MessageResponse } from "@/components/ai-elements/message";
+import { Message, MessageContent } from "@/components/ai-elements/message";
+import { StacyMessageContent } from "@/components/StacyMessageContent";
 import {
   PromptInput,
   PromptInputFooter,
@@ -49,6 +50,7 @@ export function StacyWorkspace({ sessionId }: { sessionId?: string }) {
   const [optimisticMessages, setOptimisticMessages] = useState<LocalMessage[]>([]);
   const [isSending, setIsSending] = useState(false);
   const [isListening, setIsListening] = useState(false);
+  const [structuredUi, setStructuredUi] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
@@ -96,6 +98,7 @@ export function StacyWorkspace({ sessionId }: { sessionId?: string }) {
           message: trimmed,
           modelId,
           ...(attachment?.text ? { attachmentContext: attachment.text } : {}),
+          ...(structuredUi ? { structuredUi: true } : {}),
         },
       });
       setAttachment(null);
@@ -126,10 +129,11 @@ export function StacyWorkspace({ sessionId }: { sessionId?: string }) {
     }
     const w = window as unknown as Record<string, unknown>;
     const Ctor = (w["SpeechRecognition"] ?? w["webkitSpeechRecognition"]) as
-      | (new () => SpeechRecognitionLike)
-      | undefined;
+      (new () => SpeechRecognitionLike) | undefined;
     if (!Ctor) {
-      toast.error("Browser voice dictation is unavailable here. Type your prompt or use Chrome/Edge.");
+      toast.error(
+        "Browser voice dictation is unavailable here. Type your prompt or use Chrome/Edge.",
+      );
       return;
     }
     const rec = new Ctor();
@@ -231,6 +235,22 @@ export function StacyWorkspace({ sessionId }: { sessionId?: string }) {
               <Paperclip className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Attach</span>
             </button>
+            <button
+              type="button"
+              aria-pressed={structuredUi}
+              onClick={() => setStructuredUi((prev) => !prev)}
+              aria-label={
+                structuredUi ? "Disable structured OpenUI cards" : "Enable structured OpenUI cards"
+              }
+              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs transition-colors ${
+                structuredUi
+                  ? "border-crown/60 bg-crown/15 text-crown"
+                  : "border-border bg-secondary text-secondary-foreground hover:bg-accent"
+              }`}
+            >
+              <LayoutGrid className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Cards</span>
+            </button>
           </div>
           <PromptInputSubmit
             status={isSending ? "submitted" : "ready"}
@@ -273,11 +293,17 @@ export function StacyWorkspace({ sessionId }: { sessionId?: string }) {
             No fabricated listings, comps, or title status
           </span>
           <span>•</span>
-          <Link to="/workspace/prime-index" className="text-foreground underline-offset-4 hover:underline">
+          <Link
+            to="/workspace/prime-index"
+            className="text-foreground underline-offset-4 hover:underline"
+          >
             Open Prime Property Index
           </Link>
           <span>•</span>
-          <Link to="/workspace/documents" className="text-foreground underline-offset-4 hover:underline">
+          <Link
+            to="/workspace/documents"
+            className="text-foreground underline-offset-4 hover:underline"
+          >
             Import County PDF
           </Link>
         </div>
@@ -299,7 +325,7 @@ export function StacyWorkspace({ sessionId }: { sessionId?: string }) {
                 }
               >
                 {m.role === "assistant" ? (
-                  <MessageResponse>{m.content}</MessageResponse>
+                  <StacyMessageContent content={m.content} />
                 ) : (
                   <p className="whitespace-pre-wrap">{m.content}</p>
                 )}

@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { streamResponse } from "@lovable.dev/ai-gateway";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { getStacyOpenUIPrompt } from "@/lib/openui-library";
 
 const STACY_SYSTEM_PROMPT = `You are AI Stacy, the private real-estate acquisition analyst for Royalty Estates ("From List to Ownership").
 Strict operating rules:
@@ -28,6 +29,7 @@ export const sendStacyMessage = createServerFn({ method: "POST" })
       message: string;
       modelId?: "openai/gpt-6-astra" | "openai/gpt-6.1-terra";
       attachmentContext?: string;
+      structuredUi?: boolean;
     }) => {
       const trimmed = input.message?.trim() ?? "";
       if (!trimmed) throw new Error("Message cannot be empty.");
@@ -40,6 +42,7 @@ export const sendStacyMessage = createServerFn({ method: "POST" })
         message: trimmed,
         modelId,
         attachmentContext: input.attachmentContext?.slice(0, 12000),
+        structuredUi: input.structuredUi === true,
       };
     },
   )
@@ -94,16 +97,20 @@ export const sendStacyMessage = createServerFn({ method: "POST" })
       content: m.content,
     }));
 
+    const instructions = data.structuredUi
+      ? `${STACY_SYSTEM_PROMPT}\n\n${getStacyOpenUIPrompt()}`
+      : STACY_SYSTEM_PROMPT;
+
     const stream =
       data.modelId === "openai/gpt-6.1-terra"
         ? await streamResponse({
             model: "openai/gpt-6.1-terra",
-            instructions: STACY_SYSTEM_PROMPT,
+            instructions,
             input: inputMessages,
           })
         : await streamResponse({
             model: "openai/gpt-6-astra",
-            instructions: STACY_SYSTEM_PROMPT,
+            instructions,
             input: inputMessages,
           });
 
@@ -121,7 +128,7 @@ export const sendStacyMessage = createServerFn({ method: "POST" })
       user_id: userId,
       role: "assistant",
       content: finalReply,
-      metadata: { model: data.modelId },
+      metadata: { model: data.modelId, structuredUi: data.structuredUi },
     });
     if (asstErr) throw new Error(asstErr.message);
 
