@@ -583,3 +583,215 @@ export function downloadBlob(blob: Blob, filename: string) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
+
+export const LEGAL_DISCLAIMER =
+  "Not legal advice - consult a licensed Georgia attorney or legal aid for legal matters.";
+
+export interface PrimeEstateStatus {
+  isPrimeEstate: boolean;
+  reason: string;
+  remainingSteps: string[];
+}
+
+/**
+ * Tags properties where the deed can be obtained at payment or within a few
+ * months (land bank, county surplus, tax deeds past or near redemption) as
+ * "Prime Estates" and lists every remaining step transparently.
+ */
+export function evaluatePrimeEstate(input: {
+  readiness_bucket: string;
+  title_instrument: string;
+  acquisition_mode: string;
+  redemption_deadline?: string | null;
+}): PrimeEstateStatus {
+  const mode = input.acquisition_mode.toLowerCase();
+  const isLandBank = mode.includes("land bank");
+  const isCountySurplus = mode.includes("county surplus");
+  const isTaxDeed = mode.includes("tax-deed") || mode.includes("tax deed");
+
+  const isPrimeEstate =
+    input.readiness_bucket === "ready_now" || input.readiness_bucket === "1_90_days";
+
+  const remainingSteps: string[] = [];
+
+  if (isLandBank) {
+    remainingSteps.push("Submit DRLBA direct application & proposal (no auction)");
+    remainingSteps.push("DeKalb Regional Land Bank Authority board approval");
+    if (input.readiness_bucket === "1_90_days") {
+      remainingSteps.push("Clear DRLBA legal review status before closing");
+    }
+    remainingSteps.push("Record deed & PT-61 with DeKalb Superior Court Clerk");
+  } else if (isCountySurplus) {
+    remainingSteps.push("Verify O.C.G.A. § 36-9-3 county surplus declaration & fixed appraisal");
+    remainingSteps.push("Complete DeKalb County GIS surplus purchase package");
+    if (input.title_instrument !== "clear_title") {
+      remainingSteps.push("Confirm deed chain & clear title insurance eligibility");
+    }
+    remainingSteps.push("Record deed & PT-61 with DeKalb Superior Court Clerk");
+  } else if (isTaxDeed || input.title_instrument === "redemption") {
+    if (input.title_instrument === "redemption") {
+      remainingSteps.push(
+        `Wait for statutory 12-month redemption window to expire${input.redemption_deadline ? ` (${input.redemption_deadline})` : ""}`,
+      );
+    }
+    remainingSteps.push("Serve Notice of Foreclosure of Right of Redemption (O.C.G.A. § 48-4-45)");
+    remainingSteps.push(
+      "Quiet Title action (O.C.G.A. § 23-3-60) if insurable clear title is needed",
+    );
+    remainingSteps.push("Record final order/deed with DeKalb Superior Court Clerk");
+  } else if (input.title_instrument === "lien") {
+    remainingSteps.push("Verify delinquent tax/FiFa payoff with DeKalb Tax Commissioner");
+    remainingSteps.push("Confirm whether direct owner purchase or post-sale path applies");
+  } else {
+    remainingSteps.push(
+      "Verify parcel title chain & open liens via DeKalb Superior Court / GSCCCA",
+    );
+    remainingSteps.push("Record deed & PT-61 with DeKalb Superior Court Clerk");
+  }
+
+  const reason = isPrimeEstate
+    ? input.readiness_bucket === "ready_now"
+      ? "Deed obtainable at payment or immediate closing path"
+      : "Deed obtainable within ~1–90 days after listed steps"
+    : "Longer runway or unverified lead — not yet a Prime Estate";
+
+  return { isPrimeEstate, reason, remainingSteps };
+}
+
+export interface InvestmentStep {
+  id: string;
+  title: string;
+  amount: number | null;
+  estimateNote: string;
+  applicable: boolean;
+}
+
+export interface EquityBreakdownResult {
+  steps: InvestmentStep[];
+  totalMinimumInvestment: number | null;
+  assessedValue: number | null;
+  estimatedEquity: number | null;
+  hasUnverifiedSteps: boolean;
+}
+
+/**
+ * Computes Minimum Investment step-by-step and Estimated Equity
+ * (county assessed/appraised value minus total minimum investment).
+ * Never invents missing figures; marks unknowns as null (Unverified).
+ */
+export function computeEquityAndInvestment(input: {
+  askingPrice: number | null | undefined;
+  backTaxes: number | null | undefined;
+  closingCosts: number | null | undefined;
+  titleClearingCost?: number | null | undefined;
+  assessedValue: number | null | undefined;
+  titleInstrument: string;
+}): EquityBreakdownResult {
+  const cleanPos = (v: number | null | undefined): number | null =>
+    v != null && Number.isFinite(v) && v > 0 ? v : null;
+
+  const asking = cleanPos(input.askingPrice);
+  const taxes = cleanPos(input.backTaxes);
+  const closing = cleanPos(input.closingCosts);
+  const titleClearing = cleanPos(input.titleClearingCost);
+  const assessed = cleanPos(input.assessedValue);
+
+  const baseCost = asking ?? taxes;
+  const additionalTaxes = asking !== null ? taxes : null;
+  const needsTitleClear = input.titleInstrument !== "clear_title";
+
+  const steps: InvestmentStep[] = [
+    {
+      id: "purchase_or_payoff",
+      title: asking !== null ? "Purchase Price (Estimate)" : "Tax Payoff / Base Cost (Estimate)",
+      amount: baseCost,
+      estimateNote:
+        baseCost !== null
+          ? "Estimate based on entered price or tax payoff; verify final figure before payment."
+          : "Unverified — confirm asking price or tax payoff with DeKalb County.",
+      applicable: true,
+    },
+    {
+      id: "county_taxes_fees",
+      title: "Estimated County Taxes, Fees & Interest",
+      amount: additionalTaxes,
+      estimateNote:
+        "Estimate only — DeKalb County may add accrued taxes, statutory interest, or FiFa fees.",
+      applicable: true,
+    },
+    {
+      id: "recording_closing",
+      title: "Recording & Closing Costs (Estimate)",
+      amount: closing,
+      estimateNote:
+        "Estimate for DeKalb Superior Court recording fees, PT-61 filing, and closing settlement.",
+      applicable: true,
+    },
+    {
+      id: "title_clearing",
+      title: "Quiet Title / Title-Clearing Cost (Estimate)",
+      amount: needsTitleClear ? titleClearing : 0,
+      estimateNote: needsTitleClear
+        ? "Applicable for tax deeds, liens, or unverified title (barment / O.C.G.A. § 23-3-60 quiet title). Estimate only."
+        : "Not applicable — clear title already indicated.",
+      applicable: needsTitleClear,
+    },
+  ];
+
+  const knownAmounts = steps
+    .filter((s) => s.applicable && s.amount !== null)
+    .map((s) => s.amount as number);
+
+  const totalMinimumInvestment =
+    baseCost !== null ? knownAmounts.reduce((sum, n) => sum + n, 0) : null;
+
+  const estimatedEquity =
+    assessed !== null && totalMinimumInvestment !== null ? assessed - totalMinimumInvestment : null;
+
+  const hasUnverifiedSteps = steps.some((s) => s.applicable && s.amount === null);
+
+  return {
+    steps,
+    totalMinimumInvestment,
+    assessedValue: assessed,
+    estimatedEquity,
+    hasUnverifiedSteps,
+  };
+}
+
+export const DRAFT_TEMPLATES = [
+  {
+    id: "land_bank_application" as const,
+    label: "Land Bank Application Draft",
+    description: "Direct non-auction acquisition proposal for DeKalb Regional Land Bank Authority.",
+  },
+  {
+    id: "deed_transfer" as const,
+    label: "Deed Transfer & PT-61 Checklist Draft",
+    description: "Quitclaim/warranty deed transfer cover sheet and Georgia PT-61 e-filing steps.",
+  },
+  {
+    id: "redemption_foreclosure_notice" as const,
+    label: "Notice of Foreclosure of Right of Redemption",
+    description:
+      "Georgia O.C.G.A. § 48-4-45 barment notice draft outline for post-12-month tax deeds.",
+  },
+  {
+    id: "quiet_title_outline" as const,
+    label: "Quiet Title Petition Outline",
+    description:
+      "O.C.G.A. § 23-3-60 DeKalb Superior Court quiet title petition outline for attorney review.",
+  },
+  {
+    id: "trust_llc_holding" as const,
+    label: "Trust / LLC Title-Holding Outline",
+    description: "Georgia land trust or LLC title-holding checklist and deed vesting outline.",
+  },
+  {
+    id: "will_estate_checklist" as const,
+    label: "Simple Will & Estate-Planning Checklist",
+    description: "Legacy planning and Georgia real-estate estate consolidation checklist.",
+  },
+];
+
+export type DraftTemplateId = (typeof DRAFT_TEMPLATES)[number]["id"];

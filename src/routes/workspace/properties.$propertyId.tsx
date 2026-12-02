@@ -2,17 +2,30 @@ import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowLeft, ExternalLink, Calculator, Navigation, Search } from "lucide-react";
+import {
+  ArrowLeft,
+  ExternalLink,
+  Calculator,
+  Navigation,
+  Search,
+  Crown,
+  ChevronDown,
+  ChevronRight,
+  FileText,
+} from "lucide-react";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import {
+  LEGAL_DISCLAIMER,
   READINESS_BUCKETS,
   TITLE_INSTRUMENTS,
   buildDirectionsUrls,
   buildGoogleListingSearchUrl,
   calculateAcquisitionCosts,
   computeDiscountScore,
+  computeEquityAndInvestment,
+  evaluatePrimeEstate,
   formatCurrency,
   formatTimestamp,
 } from "@/lib/dekalb";
@@ -81,11 +94,16 @@ function PropertyDetailPage() {
   const [rehab, setRehab] = useState<string>("");
   const [taxes, setTaxes] = useState<string>("");
   const [closing, setClosing] = useState<string>("");
+  const [titleClear, setTitleClear] = useState<string>("");
+  const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({
+    purchase_or_payoff: true,
+  });
 
   const effectiveAsking = asking !== "" ? Number(asking) : Number(property?.asking_price ?? 0);
   const effectiveRehab = rehab !== "" ? Number(rehab) : Number(property?.estimated_rehab ?? 0);
   const effectiveTaxes = taxes !== "" ? Number(taxes) : Number(property?.back_taxes ?? 0);
   const effectiveClosing = closing !== "" ? Number(closing) : Number(property?.closing_costs ?? 0);
+  const effectiveTitleClear = titleClear !== "" ? Number(titleClear) : null;
 
   const calc = calculateAcquisitionCosts({
     askingPrice: effectiveAsking,
@@ -93,6 +111,30 @@ function PropertyDetailPage() {
     backTaxes: effectiveTaxes,
     closingCosts: effectiveClosing,
   });
+
+  const primeStatus = property ? evaluatePrimeEstate(property) : null;
+  const equityModel = property
+    ? computeEquityAndInvestment({
+        askingPrice: effectiveAsking > 0 ? effectiveAsking : null,
+        backTaxes: effectiveTaxes > 0 ? effectiveTaxes : null,
+        closingCosts: effectiveClosing > 0 ? effectiveClosing : null,
+        titleClearingCost: effectiveTitleClear,
+        assessedValue: property.assessed_value,
+        titleInstrument: property.title_instrument,
+      })
+    : null;
+
+  function toggleStep(id: string) {
+    setExpandedSteps((prev) => ({ ...prev, [id]: !prev[id] }));
+  }
+
+  function revealNextStep() {
+    if (!equityModel) return;
+    const next = equityModel.steps.find((s) => !expandedSteps[s.id]);
+    if (next) {
+      setExpandedSteps((prev) => ({ ...prev, [next.id]: true }));
+    }
+  }
 
   async function saveCosts() {
     if (!property || !calc.valid) {
@@ -144,6 +186,11 @@ function PropertyDetailPage() {
                 Parcel {property.parcel_id} • {property.city}, {property.state} • {property.county}
               </p>
               <div className="mt-3 flex flex-wrap gap-2 text-xs">
+                {primeStatus?.isPrimeEstate && (
+                  <span className="inline-flex items-center gap-1 rounded border border-crown/50 bg-crown/15 px-2.5 py-1 font-semibold text-crown">
+                    <Crown className="h-3.5 w-3.5" /> Prime Estate
+                  </span>
+                )}
                 <span className="rounded bg-accent px-2.5 py-1 text-accent-foreground">
                   {READINESS_BUCKETS.find((b) => b.value === property.readiness_bucket)?.label}
                 </span>
@@ -210,7 +257,28 @@ function PropertyDetailPage() {
                 >
                   <Navigation className="h-3.5 w-3.5" /> Apple Maps
                 </a>
+                <Link
+                  to="/workspace/documents"
+                  className="inline-flex items-center gap-1 text-crown hover:underline"
+                >
+                  <FileText className="h-3.5 w-3.5" /> Draft Paperwork
+                </Link>
               </div>
+              {primeStatus && (
+                <div className="mt-4 rounded-lg border border-border/70 bg-background/60 p-3 text-xs">
+                  <p className="font-medium text-foreground">
+                    {primeStatus.isPrimeEstate
+                      ? "Prime Estate — Remaining Steps"
+                      : "Remaining Steps"}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">{primeStatus.reason}</p>
+                  <ul className="mt-2 list-disc space-y-1 pl-4 text-[11px] text-muted-foreground">
+                    {primeStatus.remainingSteps.map((step) => (
+                      <li key={step}>{step}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               <div className="mt-4 grid grid-cols-1 gap-2 rounded-lg border border-border/70 bg-background/60 p-3 text-xs sm:grid-cols-3">
                 <div>
                   <span className="text-[11px] text-muted-foreground">County Assessed Value</span>
@@ -247,6 +315,92 @@ function PropertyDetailPage() {
                 </div>
               )}
             </div>
+
+            {equityModel && (
+              <section className="rounded-xl border border-crown/30 bg-card/80 p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                      Minimum Investment (Estimate — county may add taxes)
+                    </p>
+                    <p className="mt-1 font-mono text-2xl font-semibold text-crown">
+                      {formatCurrency(equityModel.totalMinimumInvestment)}
+                    </p>
+                  </div>
+                  <div className="text-left sm:text-right">
+                    <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                      Estimated Equity (Assessed − Investment)
+                    </p>
+                    <p className="mt-1 font-mono text-xl font-semibold text-foreground">
+                      {formatCurrency(equityModel.estimatedEquity)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-4 space-y-2">
+                  {equityModel.steps.map((step, idx) => {
+                    const isOpen = !!expandedSteps[step.id];
+                    return (
+                      <div
+                        key={step.id}
+                        className="rounded-lg border border-border/70 bg-background/60"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => toggleStep(step.id)}
+                          className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-xs"
+                        >
+                          <span className="flex items-center gap-2 font-medium text-foreground">
+                            {isOpen ? (
+                              <ChevronDown className="h-3.5 w-3.5 text-crown" />
+                            ) : (
+                              <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
+                            )}
+                            Step {idx + 1}: {step.title}
+                          </span>
+                          <span className="font-mono text-xs text-crown">
+                            {step.applicable ? formatCurrency(step.amount) : "Not applicable ($0)"}
+                          </span>
+                        </button>
+                        {isOpen && (
+                          <div className="border-t border-border/60 px-3 py-2 text-[11px] text-muted-foreground">
+                            {step.estimateNote}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-background/70 px-3.5 py-2.5 text-xs">
+                  <div>
+                    <span className="font-semibold text-foreground">
+                      Grand Total Minimum Investment (Estimate):{" "}
+                    </span>
+                    <span className="font-mono font-semibold text-crown">
+                      {formatCurrency(equityModel.totalMinimumInvestment)}
+                    </span>
+                    {equityModel.hasUnverifiedSteps && (
+                      <span className="ml-2 text-[11px] text-muted-foreground">
+                        (Some steps unverified)
+                      </span>
+                    )}
+                  </div>
+                  {equityModel.steps.some((s) => !expandedSteps[s.id]) && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={revealNextStep}
+                      className="h-7 px-2.5 text-[11px]"
+                    >
+                      Reveal next step
+                    </Button>
+                  )}
+                </div>
+                <p className="mt-2.5 text-[11px] text-muted-foreground">{LEGAL_DISCLAIMER}</p>
+              </section>
+            )}
 
             <section className="rounded-xl border border-border bg-card/80 p-5">
               <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
@@ -288,6 +442,18 @@ function PropertyDetailPage() {
                     min="0"
                     value={closing !== "" ? closing : String(property.closing_costs ?? 0)}
                     onChange={(e) => setClosing(e.target.value)}
+                  />
+                </label>
+                <label className="space-y-1 text-xs sm:col-span-2">
+                  <span className="text-muted-foreground">
+                    Optional Quiet Title / Title-Clearing Estimate ($) — leave blank if unverified
+                  </span>
+                  <Input
+                    type="number"
+                    min="0"
+                    placeholder="Unverified"
+                    value={titleClear}
+                    onChange={(e) => setTitleClear(e.target.value)}
                   />
                 </label>
               </div>

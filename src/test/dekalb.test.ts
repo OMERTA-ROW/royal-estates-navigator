@@ -6,7 +6,9 @@ import {
   calculateAcquisitionCosts,
   classifyDeKalbProperty,
   computeDiscountScore,
+  computeEquityAndInvestment,
   computeRedemptionDeadline,
+  evaluatePrimeEstate,
   getRedemptionAlertWindow,
   haversineMiles,
   normalizeParcelId,
@@ -194,5 +196,56 @@ describe("DeKalb County domain rules", () => {
     expect(dirs.google).toContain("google.com/maps/dir/");
     expect(dirs.apple).toContain("maps.apple.com/");
     expect(haversineMiles(33.7748, -84.2963, 33.7748, -84.2963)).toBe(0);
+  });
+
+  it("tags Prime Estates and lists remaining steps transparently", () => {
+    const landBank = evaluatePrimeEstate({
+      readiness_bucket: "ready_now",
+      title_instrument: "deed",
+      acquisition_mode: "Land Bank Direct Application (Non-Auction)",
+    });
+    expect(landBank.isPrimeEstate).toBe(true);
+    expect(landBank.remainingSteps.some((s) => s.includes("board approval"))).toBe(true);
+
+    const taxDeed = evaluatePrimeEstate({
+      readiness_bucket: "1_90_days",
+      title_instrument: "redemption",
+      acquisition_mode: "Tax-Deed (Redemption Ending ≤90 Days)",
+      redemption_deadline: "2026-12-20",
+    });
+    expect(taxDeed.isPrimeEstate).toBe(true);
+    expect(taxDeed.remainingSteps.some((s) => s.includes("Quiet Title"))).toBe(true);
+
+    const watchlist = evaluatePrimeEstate({
+      readiness_bucket: "91_365_days",
+      title_instrument: "lien",
+      acquisition_mode: "Delinquent-Tax Pre-Sale Watchlist",
+    });
+    expect(watchlist.isPrimeEstate).toBe(false);
+  });
+
+  it("computes Minimum Investment and Estimated Equity without inventing unknowns", () => {
+    const res = computeEquityAndInvestment({
+      askingPrice: 40000,
+      backTaxes: 3000,
+      closingCosts: 2000,
+      titleClearingCost: 5000,
+      assessedValue: 180000,
+      titleInstrument: "deed",
+    });
+    expect(res.totalMinimumInvestment).toBe(50000);
+    expect(res.estimatedEquity).toBe(130000);
+    expect(res.hasUnverifiedSteps).toBe(false);
+
+    const unverified = computeEquityAndInvestment({
+      askingPrice: null,
+      backTaxes: null,
+      closingCosts: null,
+      assessedValue: 180000,
+      titleInstrument: "deed",
+    });
+    expect(unverified.totalMinimumInvestment).toBeNull();
+    expect(unverified.estimatedEquity).toBeNull();
+    expect(unverified.hasUnverifiedSteps).toBe(true);
   });
 });

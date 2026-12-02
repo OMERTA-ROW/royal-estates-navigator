@@ -8,6 +8,7 @@ import {
   ArrowRight,
   RefreshCw,
   Clock,
+  Crown,
   Download,
   MapPin,
   Navigation,
@@ -24,6 +25,7 @@ import {
   buildPropertiesCsv,
   computeDiscountScore,
   downloadBlob,
+  evaluatePrimeEstate,
   formatCurrency,
   formatTimestamp,
   getDaysUntilDeadline,
@@ -382,6 +384,7 @@ function PrimeIndexPage() {
                 backTaxes: p.back_taxes,
                 assessedValue: p.assessed_value,
               });
+              const primeStatus = evaluatePrimeEstate(p);
               const dirs = buildDirectionsUrls({
                 address: p.address,
                 city: p.city,
@@ -416,6 +419,11 @@ function PrimeIndexPage() {
                     </button>
                   </div>
                   <div className="mt-3 flex flex-wrap gap-2 text-[11px]">
+                    {primeStatus.isPrimeEstate && (
+                      <span className="inline-flex items-center gap-1 rounded border border-crown/50 bg-crown/15 px-2 py-0.5 font-semibold text-crown">
+                        <Crown className="h-3 w-3" /> Prime Estate
+                      </span>
+                    )}
                     <span className="rounded bg-accent px-2 py-0.5 text-accent-foreground">
                       {bucketInfo?.label ?? p.readiness_bucket}
                     </span>
@@ -430,6 +438,11 @@ function PrimeIndexPage() {
                     <span>Cost: {formatCurrency(discount.acquisitionCost)}</span>
                     <span>Assessed: {formatCurrency(discount.assessedValue)}</span>
                   </div>
+                  {primeStatus.isPrimeEstate && primeStatus.remainingSteps[0] && (
+                    <p className="mt-1.5 text-[11px] text-muted-foreground">
+                      Next: {primeStatus.remainingSteps[0]}
+                    </p>
+                  )}
                   <div className="mt-3 flex items-center justify-between border-t border-border/60 pt-2.5 text-[11px] text-muted-foreground">
                     <span>Retrieved: {formatTimestamp(p.retrieved_at)}</span>
                     <div className="flex flex-wrap items-center gap-2.5">

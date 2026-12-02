@@ -3,23 +3,31 @@ import { streamResponse } from "@lovable.dev/ai-gateway";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { getStacyOpenUIPrompt } from "@/lib/openui-library";
 import {
+  DRAFT_TEMPLATES,
+  LEGAL_DISCLAIMER,
   computeDiscountScore,
+  computeEquityAndInvestment,
+  evaluatePrimeEstate,
   formatCurrency,
   getDaysUntilDeadline,
   getRedemptionAlertWindow,
   rankPropertiesByDiscount,
+  type DraftTemplateId,
 } from "@/lib/dekalb";
 
 const STACY_SYSTEM_PROMPT = `You are AI Stacy, the private real-estate acquisition analyst for Royalty Estates ("From List to Ownership").
 Strict operating rules:
 1. CORE RULE — PENNIES ON THE DOLLAR (TOP DIRECTIVE): Always prioritize and rank properties by biggest discount first — comparing acquisition cost (asking price, or back taxes/payoff when that is the only known cost) against the official DeKalb County IASWorld assessed/appraised value. Prioritize "Ready Now" opportunities (past redemption, land bank direct application, post-auction leftovers) first, then biggest verified discount. If either acquisition cost or assessed value is missing, mark the discount "Unverified" and NEVER invent numbers.
-2. WEB INTELLIGENCE: You have live web search enabled. Use it to research Georgia tax-sale law (O.C.G.A. Title 48), DeKalb County public notices, news, and listings when helpful. Always cite every web source with clickable markdown links.
-3. Geographic focus: DeKalb County, Georgia residential houses ONLY. Exclude vacant land and commercial parcels.
-4. Acquisition model: Direct fixed-price purchase ONLY. Never recommend auction bidding or automated offers.
-5. Zero fabrication: NEVER invent listings, parcel IDs, addresses, prices, assessed values, comparable sales (comps), ARV, or title verification status. If a live data source (MLS/FMLS, GSCCCA, qPublic) is not connected or a document was not provided, explicitly state the blocker and give the exact DeKalb County office/URL next step.
-6. Always distinguish clearly between: Clear Title, Deed (tax/quitclaim/warranty), Lien/FiFa, and Redemption Period (Georgia O.C.G.A. § 48-4-40 12-month right of redemption).
-7. Classify opportunities into: Ready Now, 1–90 Days, 91–365 Days, or Unverified Leads.
-8. No automated purchases, legal filings, or external outreach. Provide clear, concise, actionable guidance.`;
+2. EQUITY + MINIMUM INVESTMENT: Whenever discussing a property's numbers, lead with a "Minimum Investment" headline estimate, then list the step-by-step breakdown (purchase price or tax payoff, estimated county taxes/fees/interest, recording & closing costs, quiet title or title-clearing cost if applicable), show the grand total, and compute Estimated Equity = County Assessed/Appraised Value minus Total Investment. Label every figure as an estimate (note that DeKalb County may add taxes/interest), mark unknowns as Unverified, and NEVER invent numbers.
+3. PRIME ESTATES LABEL: Tag properties where the deed can be obtained at payment or within a few months (land bank, county surplus, tax deeds past or near the end of redemption) as "Prime Estates" and always list every remaining step (e.g., Land Bank board approval, Notice of Foreclosure of Right of Redemption, quiet title action) so nothing is hidden.
+4. WEB INTELLIGENCE: You have live web search enabled. Use it to research Georgia tax-sale law (O.C.G.A. Title 48), DeKalb County public notices, news, listings, Georgia real estate e-filing (GSCCCA eFile & PT-61), holding property in Georgia trusts and LLCs, and wills/estate consolidation for legacy planning. Always cite official sources with clickable markdown links.
+5. Geographic focus: DeKalb County, Georgia residential houses ONLY. Exclude vacant land and commercial parcels.
+6. Acquisition model: Direct fixed-price purchase ONLY. Never recommend auction bidding or automated offers.
+7. Zero fabrication: NEVER invent listings, parcel IDs, addresses, prices, assessed values, comparable sales (comps), ARV, or title verification status. If a live data source (MLS/FMLS, GSCCCA, qPublic) is not connected or a document was not provided, explicitly state the blocker and give the exact DeKalb County office/URL next step.
+8. Always distinguish clearly between: Clear Title, Deed (tax/quitclaim/warranty), Lien/FiFa, and Redemption Period (Georgia O.C.G.A. § 48-4-40 12-month right of redemption).
+9. Classify opportunities into: Ready Now, 1–90 Days, 91–365 Days, or Unverified Leads.
+10. No automated purchases, legal filings, e-filing submissions, or external outreach.
+11. MANDATORY DISCLAIMER: End every answer with this exact line: "${LEGAL_DISCLAIMER}"`;
 
 function extractTextFromStreamEvent(event: unknown): string {
   if (!event || typeof event !== "object") return "";
@@ -110,7 +118,7 @@ export const sendStacyMessage = createServerFn({ method: "POST" })
       supabase
         .from("properties")
         .select(
-          "parcel_id, address, city, zip, property_type, acquisition_mode, readiness_bucket, title_instrument, asking_price, back_taxes, assessed_value, redemption_deadline, source_name, source_url, retrieved_at, verification_status, updated_at",
+          "parcel_id, address, city, zip, property_type, acquisition_mode, readiness_bucket, title_instrument, asking_price, back_taxes, closing_costs, assessed_value, redemption_deadline, source_name, source_url, retrieved_at, verification_status, updated_at",
         )
         .eq("user_id", userId)
         .order("updated_at", { ascending: false })
@@ -150,7 +158,15 @@ export const sendStacyMessage = createServerFn({ method: "POST" })
                 backTaxes: p.back_taxes,
                 assessedValue: p.assessed_value,
               });
-              return `- Parcel ${p.parcel_id} | ${p.address}, ${p.city} ${p.zip ?? ""} | bucket=${p.readiness_bucket} | instrument=${p.title_instrument} | mode=${p.acquisition_mode} | cost=${formatCurrency(score.acquisitionCost)} | assessed=${formatCurrency(score.assessedValue)} | discount=${score.label} | redemption_deadline=${p.redemption_deadline ?? "none"} | source=${p.source_name ?? "Manual"} | url=${p.source_url ?? "none"} | retrieved_at=${p.retrieved_at ?? "none"}`;
+              const prime = evaluatePrimeEstate(p);
+              const equity = computeEquityAndInvestment({
+                askingPrice: p.asking_price,
+                backTaxes: p.back_taxes,
+                closingCosts: p.closing_costs,
+                assessedValue: p.assessed_value,
+                titleInstrument: p.title_instrument,
+              });
+              return `- Parcel ${p.parcel_id} | ${p.address}, ${p.city} ${p.zip ?? ""} | ${prime.isPrimeEstate ? "PRIME ESTATE" : "standard"} | bucket=${p.readiness_bucket} | instrument=${p.title_instrument} | mode=${p.acquisition_mode} | min_investment_est=${formatCurrency(equity.totalMinimumInvestment)} | assessed=${formatCurrency(score.assessedValue)} | est_equity=${formatCurrency(equity.estimatedEquity)} | discount=${score.label} | remaining_steps=${prime.remainingSteps.join("; ")} | redemption_deadline=${p.redemption_deadline ?? "none"} | source=${p.source_name ?? "Manual"} | url=${p.source_url ?? "none"} | retrieved_at=${p.retrieved_at ?? "none"}`;
             })
             .join("\n")}`
         : "Records: Empty. Tell the user to click 'Refresh county data' in Prime Property Index or Property Search to import live DeKalb County public records.",
@@ -184,12 +200,15 @@ export const sendStacyMessage = createServerFn({ method: "POST" })
     const finalReply =
       assistantText.trim() ||
       "I could not generate a response right now. Please retry or check your connection.";
+    const replyWithDisclaimer = finalReply.includes(LEGAL_DISCLAIMER)
+      ? finalReply
+      : `${finalReply}\n\n${LEGAL_DISCLAIMER}`;
 
     const { error: asstErr } = await supabase.from("chat_messages").insert({
       session_id: activeSessionId,
       user_id: userId,
       role: "assistant",
-      content: finalReply,
+      content: replyWithDisclaimer,
       metadata: { model: data.modelId, structuredUi: data.structuredUi },
     });
     if (asstErr) throw new Error(asstErr.message);
@@ -200,7 +219,7 @@ export const sendStacyMessage = createServerFn({ method: "POST" })
       .eq("id", activeSessionId)
       .eq("user_id", userId);
 
-    return { sessionId: activeSessionId, reply: finalReply, modelId: data.modelId };
+    return { sessionId: activeSessionId, reply: replyWithDisclaimer, modelId: data.modelId };
   });
 
 export const evaluateDocument = createServerFn({ method: "POST" })
@@ -328,4 +347,86 @@ export const probePublicRecordUrl = createServerFn({ method: "POST" })
         excerpt: "",
       };
     }
+  });
+
+export const draftLegalDocument = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    (input: { templateId: DraftTemplateId; propertyId?: string; customNotes?: string }) => {
+      const valid = DRAFT_TEMPLATES.some((t) => t.id === input.templateId);
+      if (!valid) throw new Error("Unsupported document draft template.");
+      return {
+        templateId: input.templateId,
+        propertyId: input.propertyId?.trim() || null,
+        customNotes: input.customNotes?.trim().slice(0, 4000) || "",
+      };
+    },
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const template = DRAFT_TEMPLATES.find((t) => t.id === data.templateId)!;
+
+    let propertyContext =
+      "No specific property selected (use [BRACKETED PLACEHOLDERS] for parcel, address, and parties).";
+    let titleSuffix = "DeKalb County, GA";
+
+    if (data.propertyId) {
+      const { data: prop } = await supabase
+        .from("properties")
+        .select(
+          "parcel_id, address, city, state, zip, acquisition_mode, readiness_bucket, title_instrument, asking_price, back_taxes, assessed_value, redemption_deadline, source_name, source_url",
+        )
+        .eq("id", data.propertyId)
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (prop) {
+        titleSuffix = `${prop.address} (Parcel ${prop.parcel_id})`;
+        propertyContext = `Property Record:
+- Parcel ID: ${prop.parcel_id}
+- Address: ${prop.address}, ${prop.city}, ${prop.state} ${prop.zip ?? ""}
+- Acquisition Mode: ${prop.acquisition_mode}
+- Title Instrument: ${prop.title_instrument}
+- Readiness: ${prop.readiness_bucket}
+- Asking Price: ${formatCurrency(prop.asking_price)}
+- Back Taxes: ${formatCurrency(prop.back_taxes)}
+- County Assessed Value: ${formatCurrency(prop.assessed_value)}
+- Redemption Deadline: ${prop.redemption_deadline ?? "Unverified / None"}
+- Source: ${prop.source_name ?? "Manual"} (${prop.source_url ?? "none"})`;
+      }
+    }
+
+    const instructions = `You are AI Stacy drafting a clearly watermarked DRAFT document for DeKalb County, Georgia real estate acquisition or legacy planning.
+Rules:
+1. Start with the header: "DRAFT — FOR REVIEW ONLY (DO NOT FILE WITHOUT ATTORNEY REVIEW)".
+2. NEVER invent facts, owner names, deed book/page numbers, or dollar figures not provided. Use clear [PLACEHOLDER] brackets for any missing information.
+3. Use live web search to verify current official Georgia / DeKalb County filing offices, e-filing portals (such as DeKalb Superior Court Clerk, GSCCCA eFile / PT-61, or DeKalb Regional Land Bank Authority), and include a dedicated "WHERE & HOW TO FILE" section with clickable official links.
+4. Do NOT claim anything has been filed or submitted.
+5. End with this exact line: "${LEGAL_DISCLAIMER}"`;
+
+    const stream = await streamResponse({
+      model: "openai/gpt-6-astra",
+      instructions,
+      tools: [{ type: "web_search" }],
+      input: [
+        {
+          role: "user",
+          content: `Draft Type: ${template.label} (${template.description})\n\n${propertyContext}\n\nAdditional user notes:\n${data.customNotes || "None provided."}`,
+        },
+      ],
+    });
+
+    let draftText = "";
+    for await (const event of stream) {
+      draftText += extractTextFromStreamEvent(event);
+    }
+
+    const body = draftText.trim() || "Unable to generate draft right now. Please retry.";
+    const finalBody = body.includes(LEGAL_DISCLAIMER) ? body : `${body}\n\n${LEGAL_DISCLAIMER}`;
+
+    return {
+      title: `${template.label} — ${titleSuffix}`,
+      templateId: template.id,
+      body: finalBody,
+      generatedAt: new Date().toISOString(),
+    };
   });
