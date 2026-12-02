@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildDirectionsUrls,
+  buildGoogleListingSearchUrl,
+  buildPropertiesCsv,
   calculateAcquisitionCosts,
   classifyDeKalbProperty,
+  computeDiscountScore,
   computeRedemptionDeadline,
   getRedemptionAlertWindow,
+  haversineMiles,
   normalizeParcelId,
+  rankPropertiesByDiscount,
 } from "@/lib/dekalb";
 import { parseDrlbListingsHtml } from "@/lib/dekalb-importers.server";
 
@@ -88,5 +94,105 @@ describe("DeKalb County domain rules", () => {
       zip: "30032",
       underLegalReview: true,
     });
+  });
+
+  it("computes pennies-on-the-dollar discount score and marks missing values unverified", () => {
+    expect(
+      computeDiscountScore({ askingPrice: 40000, backTaxes: 5000, assessedValue: 200000 }),
+    ).toMatchObject({
+      acquisitionCost: 40000,
+      assessedValue: 200000,
+      discountPct: 80,
+      centsOnDollar: 20,
+      label: "80% off (20¢/$)",
+    });
+
+    // Falls back to backTaxes when askingPrice is missing
+    expect(
+      computeDiscountScore({ askingPrice: null, backTaxes: 10000, assessedValue: 100000 }),
+    ).toMatchObject({
+      acquisitionCost: 10000,
+      discountPct: 90,
+      centsOnDollar: 10,
+    });
+
+    // Never invents values when cost or assessed value is missing
+    expect(
+      computeDiscountScore({ askingPrice: null, backTaxes: null, assessedValue: 150000 }).label,
+    ).toBe("Unverified");
+    expect(
+      computeDiscountScore({ askingPrice: 50000, backTaxes: null, assessedValue: null }).label,
+    ).toBe("Unverified");
+  });
+
+  it("ranks ready_now properties first, then biggest discount descending", () => {
+    const ranked = rankPropertiesByDiscount([
+      {
+        id: "a",
+        readiness_bucket: "1_90_days",
+        asking_price: 20000,
+        back_taxes: null,
+        assessed_value: 200000,
+      },
+      {
+        id: "b",
+        readiness_bucket: "ready_now",
+        asking_price: null,
+        back_taxes: null,
+        assessed_value: 150000,
+      },
+      {
+        id: "c",
+        readiness_bucket: "ready_now",
+        asking_price: 50000,
+        back_taxes: null,
+        assessed_value: 200000,
+      },
+      {
+        id: "d",
+        readiness_bucket: "ready_now",
+        asking_price: 20000,
+        back_taxes: null,
+        assessed_value: 200000,
+      },
+    ]);
+    expect(ranked.map((r) => r.id)).toEqual(["d", "c", "b", "a"]);
+  });
+
+  it("builds CSV export, Google listing search, directions URLs, and distance", () => {
+    const csv = buildPropertiesCsv([
+      {
+        parcel_id: "15 188 01 094",
+        address: "1684 LIBERTY VALLEY",
+        city: "Decatur",
+        state: "GA",
+        zip: "30032",
+        readiness_bucket: "ready_now",
+        title_instrument: "deed",
+        acquisition_mode: "Land Bank Direct Application",
+        asking_price: 25000,
+        back_taxes: null,
+        assessed_value: 125000,
+        redemption_deadline: "2026-12-31",
+        source_name: "DRLBA",
+        source_url: "https://drlb.org/property-listings",
+        retrieved_at: "2026-12-02T19:00:00Z",
+      },
+    ]);
+    expect(csv).toContain("Discount Score");
+    expect(csv).toContain("80% off (20¢/$)");
+    expect(csv).toContain("https://drlb.org/property-listings");
+
+    expect(buildGoogleListingSearchUrl("1684 LIBERTY VALLEY", "Decatur", "GA")).toContain(
+      "google.com/search?q=",
+    );
+    const dirs = buildDirectionsUrls({
+      address: "1684 LIBERTY VALLEY",
+      latitude: 33.77,
+      longitude: -84.29,
+    });
+    expect(dirs.google).toContain("google.com/maps/dir/");
+    expect(dirs.apple).toContain("maps.apple.com/");
+    expect(haversineMiles(33.7748, -84.2963, 33.7748, -84.2963)).toBe(0);
   });
 });

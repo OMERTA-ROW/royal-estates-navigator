@@ -1,10 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/integrations/supabase/types";
-import {
-  classifyDeKalbProperty,
-  computeRedemptionDeadline,
-  normalizeParcelId,
-} from "@/lib/dekalb";
+import { classifyDeKalbProperty, computeRedemptionDeadline, normalizeParcelId } from "@/lib/dekalb";
 
 export const DRLB_LISTINGS_URL = "https://drlb.org/property-listings";
 export const COUNTY_OWNED_API_URL =
@@ -27,6 +23,7 @@ export interface ImportedPropertyCandidate {
   readiness_bucket: "ready_now" | "1_90_days" | "91_365_days" | "unverified";
   title_instrument: "clear_title" | "deed" | "lien" | "redemption" | "unverified";
   redemption_deadline: string | null;
+  assessed_value: number | null;
   source_name: string;
   source_url: string;
   retrieved_at: string;
@@ -45,10 +42,14 @@ export interface SourceSyncReport {
   message: string;
 }
 
-function parseAddressParts(rawAddress: string): { address: string; city: string; zip: string | null } {
+function parseAddressParts(rawAddress: string): {
+  address: string;
+  city: string;
+  zip: string | null;
+} {
   const cleaned = rawAddress.replace(/^\*+/, "").replace(/\s+/g, " ").trim();
   const zipMatch = cleaned.match(/\b(\d{5})(?:-\d{4})?\b/);
-  const zip = zipMatch ? zipMatch[1] ?? null : null;
+  const zip = zipMatch ? (zipMatch[1] ?? null) : null;
   const gaMatch = cleaned.match(/^(.+?)[,\s]+([A-Za-z][A-Za-z\s]+?),?\s+GA\b/i);
   if (gaMatch && gaMatch[1] && gaMatch[2]) {
     return {
@@ -86,7 +87,9 @@ export function parseDrlbListingsHtml(html: string): Array<{
 
   for (let i = 0; i < paragraphs.length; i++) {
     const line = paragraphs[i] ?? "";
-    const parcelMatch = line.match(/PARCEL\s*ID\s*[:#]?\s*(\d{2}[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{3})/i);
+    const parcelMatch = line.match(
+      /PARCEL\s*ID\s*[:#]?\s*(\d{2}[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{3})/i,
+    );
     if (!parcelMatch || !parcelMatch[1]) continue;
     const prevLine = paragraphs[i - 1] ?? "";
     if (!prevLine || /UNDER\s+LEGAL\s+REVIEW/i.test(prevLine)) continue;
@@ -111,17 +114,33 @@ interface IasWorldParcel {
   CLASSDSCRP?: string | null;
   OWNERNME1?: string | null;
   RESFLRAREA?: number | null;
+  TOTAPR1?: number | null;
+  CNTASSDVAL?: number | null;
+}
+
+function extractAssessedValue(ias: IasWorldParcel | undefined): number | null {
+  if (!ias) return null;
+  if (typeof ias.TOTAPR1 === "number" && Number.isFinite(ias.TOTAPR1) && ias.TOTAPR1 > 0) {
+    return Math.round(ias.TOTAPR1);
+  }
+  if (typeof ias.CNTASSDVAL === "number" && Number.isFinite(ias.CNTASSDVAL) && ias.CNTASSDVAL > 0) {
+    return Math.round(ias.CNTASSDVAL);
+  }
+  return null;
 }
 
 async function fetchIasWorldEnrichment(parcelIds: string[]): Promise<Map<string, IasWorldParcel>> {
   const map = new Map<string, IasWorldParcel>();
   if (parcelIds.length === 0) return map;
 
-  const uniqueIds = Array.from(new Set(parcelIds.map((p) => p.trim()).filter(Boolean))).slice(0, 50);
+  const uniqueIds = Array.from(new Set(parcelIds.map((p) => p.trim()).filter(Boolean))).slice(
+    0,
+    50,
+  );
   const inClause = uniqueIds.map((id) => `'${id.replace(/'/g, "''")}'`).join(",");
   const params = new URLSearchParams({
     where: `PARCELID IN (${inClause})`,
-    outFields: "PARCELID,SITEADDRESS,CITY,ZIP,CLASSDSCRP,OWNERNME1,RESFLRAREA",
+    outFields: "PARCELID,SITEADDRESS,CITY,ZIP,CLASSDSCRP,OWNERNME1,RESFLRAREA,TOTAPR1,CNTASSDVAL",
     returnGeometry: "false",
     f: "json",
   });
@@ -201,6 +220,7 @@ async function importDrlbProperties(retrievedAt: string): Promise<{
         readiness_bucket: cls.readiness_bucket,
         title_instrument: cls.title_instrument,
         redemption_deadline: null,
+        assessed_value: extractAssessedValue(ias),
         source_name: "DeKalb Regional Land Bank Authority (DRLBA)",
         source_url: DRLB_LISTINGS_URL,
         retrieved_at: retrievedAt,
@@ -283,29 +303,34 @@ async function importCountyOwnedResidential(retrievedAt: string): Promise<{
       }>;
     };
 
+    const rawCountyFeatures = (json.features ?? [])
+      .map((f) => f.attributes)
+      .filter((a): a is NonNullable<typeof a> => !!a?.PARCELID && !!a?.SITEADDRESS);
+    const enrichment = await fetchIasWorldEnrichment(rawCountyFeatures.map((a) => a.PARCELID!));
+
     const items: ImportedPropertyCandidate[] = [];
-    for (const f of json.features ?? []) {
-      const a = f.attributes;
-      if (!a?.PARCELID || !a.SITEADDRESS) continue;
-      const norm = normalizeParcelId(a.PARCELID);
+    for (const a of rawCountyFeatures) {
+      const norm = normalizeParcelId(a.PARCELID!);
       if (!norm) continue;
-      const parts = parseAddressParts(a.SITEADDRESS);
+      const ias = enrichment.get(norm);
+      const parts = parseAddressParts(a.SITEADDRESS!);
       const cls = classifyDeKalbProperty({
         sourceKind: "county_owned",
         instrumentCode: a.INSTRUMENTTYPE ?? null,
       });
       const deedRef = a.BOOK && a.PAGE ? `Deed Book ${a.BOOK} Page ${a.PAGE}. ` : "";
       items.push({
-        parcel_id: a.PARCELID.trim(),
+        parcel_id: a.PARCELID!.trim(),
         normalized_parcel_id: norm,
         address: parts.address,
-        city: parts.city,
-        zip: parts.zip,
+        city: ias?.CITY?.trim() || parts.city,
+        zip: ias?.ZIP?.trim() || parts.zip,
         property_type: `Residential-Zoned County Property (${a.ZONING ?? a.CLASSDSCRP ?? "R"})`,
         acquisition_mode: cls.acquisition_mode,
         readiness_bucket: cls.readiness_bucket,
         title_instrument: cls.title_instrument,
         redemption_deadline: null,
+        assessed_value: extractAssessedValue(ias),
         source_name: "DeKalb County GIS — County-Owned Property",
         source_url: COUNTY_OWNED_API_URL,
         retrieved_at: retrievedAt,
@@ -387,7 +412,9 @@ async function importDelinquentTaxProperties(retrievedAt: string): Promise<{
       }>;
     };
 
-    const rawFeatures = (json.features ?? []).map((f) => f.attributes).filter((a): a is NonNullable<typeof a> => !!a?.PARID);
+    const rawFeatures = (json.features ?? [])
+      .map((f) => f.attributes)
+      .filter((a): a is NonNullable<typeof a> => !!a?.PARID);
     const enrichment = await fetchIasWorldEnrichment(rawFeatures.map((a) => a.PARID!));
 
     const items: ImportedPropertyCandidate[] = [];
@@ -407,7 +434,11 @@ async function importDelinquentTaxProperties(retrievedAt: string): Promise<{
 
       const addressParts = ias?.SITEADDRESS
         ? parseAddressParts(ias.SITEADDRESS)
-        : { address: `Parcel ${parcelId} (Address Unverified)`, city: "Decatur", zip: a.ZIP1 ?? null };
+        : {
+            address: `Parcel ${parcelId} (Address Unverified)`,
+            city: "Decatur",
+            zip: a.ZIP1 ?? null,
+          };
 
       const saleDateText = hasSaleDate
         ? `Tax Sale Date: ${new Date(a.SALEDATE!).toISOString().slice(0, 10)}.`
@@ -426,6 +457,7 @@ async function importDelinquentTaxProperties(retrievedAt: string): Promise<{
         readiness_bucket: cls.readiness_bucket,
         title_instrument: cls.title_instrument,
         redemption_deadline: redemptionDeadline,
+        assessed_value: extractAssessedValue(ias),
         source_name: "DeKalb County GIS — Delinquent Tax & Tax-Sale Parcels",
         source_url: DELINQUENT_TAX_API_URL,
         retrieved_at: retrievedAt,
@@ -484,7 +516,10 @@ export async function syncDeKalbCountyDataForUser(
   ]);
 
   const sources: SourceSyncReport[] = [drlb.report, countyOwned.report, delinquent.report];
-  const allByNorm = new Map<string, { item: ImportedPropertyCandidate; report: SourceSyncReport }>();
+  const allByNorm = new Map<
+    string,
+    { item: ImportedPropertyCandidate; report: SourceSyncReport }
+  >();
 
   // Priority order: DRLBA Land Bank > County-Owned > Delinquent/Tax-Sale
   for (const [items, report] of [
@@ -520,6 +555,7 @@ export async function syncDeKalbCountyDataForUser(
           title_instrument: item.title_instrument,
           acquisition_mode: item.acquisition_mode,
           redemption_deadline: item.redemption_deadline,
+          ...(item.assessed_value != null ? { assessed_value: item.assessed_value } : {}),
           source_name: item.source_name,
           source_url: item.source_url,
           retrieved_at: item.retrieved_at,
@@ -546,6 +582,7 @@ export async function syncDeKalbCountyDataForUser(
         readiness_bucket: item.readiness_bucket,
         title_instrument: item.title_instrument,
         asking_price: null,
+        assessed_value: item.assessed_value,
         redemption_deadline: item.redemption_deadline,
         source_name: item.source_name,
         source_url: item.source_url,

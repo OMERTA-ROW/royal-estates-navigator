@@ -15,6 +15,13 @@
       "when": 1796238305643,
       "tag": "0001_create_county_sync_runs",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796238748291,
+      "tag": "0002_add_assessed_value_and_geocode_columns",
+      "breakpoints": true
     }
   ]
 }

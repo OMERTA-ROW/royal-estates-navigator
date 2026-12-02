@@ -1,17 +1,22 @@
 import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ExternalLink, Calculator } from "lucide-react";
+import { useServerFn } from "@tanstack/react-start";
+import { ArrowLeft, ExternalLink, Calculator, Navigation, Search } from "lucide-react";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import {
   READINESS_BUCKETS,
   TITLE_INSTRUMENTS,
+  buildDirectionsUrls,
+  buildGoogleListingSearchUrl,
   calculateAcquisitionCosts,
+  computeDiscountScore,
   formatCurrency,
   formatTimestamp,
 } from "@/lib/dekalb";
+import { getPropertyStreetView } from "@/lib/dekalb-geo.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
@@ -20,9 +25,17 @@ export const Route = createFileRoute("/workspace/properties/$propertyId")({
   head: () => ({
     meta: [
       { title: "Property Detail — Royalty Estates" },
-      { name: "description", content: "DeKalb County residential property detail, title status, and acquisition cost calculator." },
+      {
+        name: "description",
+        content:
+          "DeKalb County residential property detail, title status, and acquisition cost calculator.",
+      },
       { property: "og:title", content: "Property Detail — Royalty Estates" },
-      { property: "og:description", content: "DeKalb County residential property detail, title status, and acquisition cost calculator." },
+      {
+        property: "og:description",
+        content:
+          "DeKalb County residential property detail, title status, and acquisition cost calculator.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -34,6 +47,7 @@ function PropertyDetailPage() {
   const { propertyId } = Route.useParams();
   const { user } = useAuth();
   const queryClient = useQueryClient();
+  const fetchStreetView = useServerFn(getPropertyStreetView);
 
   const { data: property, isLoading } = useQuery({
     queryKey: ["property", propertyId],
@@ -47,6 +61,20 @@ function PropertyDetailPage() {
       if (error) throw error;
       return data;
     },
+  });
+
+  const { data: streetView } = useQuery({
+    queryKey: ["street-view", property?.id, property?.address],
+    enabled: !!user?.id && !!property?.address && !property.address.includes("Address Unverified"),
+    staleTime: 1000 * 60 * 30,
+    queryFn: () =>
+      fetchStreetView({
+        data: {
+          address: property!.address,
+          city: property!.city,
+          state: property!.state,
+        },
+      }),
   });
 
   const [asking, setAsking] = useState<string>("");
@@ -93,18 +121,25 @@ function PropertyDetailPage() {
   return (
     <WorkspaceShell>
       <div className="mx-auto w-full max-w-4xl space-y-6 px-4 py-6 sm:px-6">
-        <Link to="/workspace/prime-index" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
+        <Link
+          to="/workspace/prime-index"
+          className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+        >
           <ArrowLeft className="h-3.5 w-3.5" /> Back to Prime Property Index
         </Link>
 
         {isLoading ? (
           <p className="text-xs text-muted-foreground">Loading property...</p>
         ) : !property ? (
-          <p className="text-xs text-muted-foreground">Property not found or requires owner sign-in.</p>
+          <p className="text-xs text-muted-foreground">
+            Property not found or requires owner sign-in.
+          </p>
         ) : (
           <>
             <div className="rounded-xl border border-border bg-card/80 p-5">
-              <h1 className="font-display text-xl font-semibold text-foreground">{property.address}</h1>
+              <h1 className="font-display text-xl font-semibold text-foreground">
+                {property.address}
+              </h1>
               <p className="mt-1 font-mono text-xs text-muted-foreground">
                 Parcel {property.parcel_id} • {property.city}, {property.state} • {property.county}
               </p>
@@ -122,11 +157,95 @@ function PropertyDetailPage() {
               <div className="mt-4 flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
                 <span>Retrieved: {formatTimestamp(property.retrieved_at)}</span>
                 {property.source_url && (
-                  <a href={property.source_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-crown hover:underline">
+                  <a
+                    href={property.source_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-crown hover:underline"
+                  >
                     Official Source <ExternalLink className="h-3.5 w-3.5" />
                   </a>
                 )}
+                <a
+                  href={buildGoogleListingSearchUrl(
+                    property.address,
+                    property.city,
+                    property.state,
+                  )}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-foreground hover:text-crown hover:underline"
+                >
+                  <Search className="h-3.5 w-3.5" /> Google Listings
+                </a>
+                <a
+                  href={
+                    buildDirectionsUrls({
+                      address: property.address,
+                      city: property.city,
+                      state: property.state,
+                      latitude: property.latitude,
+                      longitude: property.longitude,
+                    }).google
+                  }
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-foreground hover:text-crown hover:underline"
+                >
+                  <Navigation className="h-3.5 w-3.5" /> Google Maps
+                </a>
+                <a
+                  href={
+                    buildDirectionsUrls({
+                      address: property.address,
+                      city: property.city,
+                      state: property.state,
+                      latitude: property.latitude,
+                      longitude: property.longitude,
+                    }).apple
+                  }
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-foreground hover:text-crown hover:underline"
+                >
+                  <Navigation className="h-3.5 w-3.5" /> Apple Maps
+                </a>
               </div>
+              <div className="mt-4 grid grid-cols-1 gap-2 rounded-lg border border-border/70 bg-background/60 p-3 text-xs sm:grid-cols-3">
+                <div>
+                  <span className="text-[11px] text-muted-foreground">County Assessed Value</span>
+                  <p className="font-mono font-medium text-foreground">
+                    {formatCurrency(property.assessed_value)}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-[11px] text-muted-foreground">Pennies-on-the-Dollar</span>
+                  <p className="font-mono font-medium text-crown">
+                    {
+                      computeDiscountScore({
+                        askingPrice: property.asking_price,
+                        backTaxes: property.back_taxes,
+                        assessedValue: property.assessed_value,
+                      }).label
+                    }
+                  </p>
+                </div>
+                <div>
+                  <span className="text-[11px] text-muted-foreground">Redemption Deadline</span>
+                  <p className="font-mono font-medium text-foreground">
+                    {property.redemption_deadline ?? "None / Unverified"}
+                  </p>
+                </div>
+              </div>
+              {streetView?.available && streetView.dataUrl && (
+                <div className="mt-4 overflow-hidden rounded-lg border border-border">
+                  <img
+                    src={streetView.dataUrl}
+                    alt={`Google Street View of ${property.address}, ${property.city}, ${property.state}`}
+                    className="h-56 w-full object-cover"
+                  />
+                </div>
+              )}
             </div>
 
             <section className="rounded-xl border border-border bg-card/80 p-5">
@@ -137,24 +256,46 @@ function PropertyDetailPage() {
               <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="space-y-1 text-xs">
                   <span className="text-muted-foreground">Fixed Purchase Price ($)</span>
-                  <Input type="number" min="0" value={asking !== "" ? asking : String(property.asking_price ?? 0)} onChange={(e) => setAsking(e.target.value)} />
+                  <Input
+                    type="number"
+                    min="0"
+                    value={asking !== "" ? asking : String(property.asking_price ?? 0)}
+                    onChange={(e) => setAsking(e.target.value)}
+                  />
                 </label>
                 <label className="space-y-1 text-xs">
                   <span className="text-muted-foreground">Estimated Rehab ($)</span>
-                  <Input type="number" min="0" value={rehab !== "" ? rehab : String(property.estimated_rehab ?? 0)} onChange={(e) => setRehab(e.target.value)} />
+                  <Input
+                    type="number"
+                    min="0"
+                    value={rehab !== "" ? rehab : String(property.estimated_rehab ?? 0)}
+                    onChange={(e) => setRehab(e.target.value)}
+                  />
                 </label>
                 <label className="space-y-1 text-xs">
                   <span className="text-muted-foreground">Back Taxes / FiFa Payoff ($)</span>
-                  <Input type="number" min="0" value={taxes !== "" ? taxes : String(property.back_taxes ?? 0)} onChange={(e) => setTaxes(e.target.value)} />
+                  <Input
+                    type="number"
+                    min="0"
+                    value={taxes !== "" ? taxes : String(property.back_taxes ?? 0)}
+                    onChange={(e) => setTaxes(e.target.value)}
+                  />
                 </label>
                 <label className="space-y-1 text-xs">
                   <span className="text-muted-foreground">Closing &amp; Title Costs ($)</span>
-                  <Input type="number" min="0" value={closing !== "" ? closing : String(property.closing_costs ?? 0)} onChange={(e) => setClosing(e.target.value)} />
+                  <Input
+                    type="number"
+                    min="0"
+                    value={closing !== "" ? closing : String(property.closing_costs ?? 0)}
+                    onChange={(e) => setClosing(e.target.value)}
+                  />
                 </label>
               </div>
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-background/70 p-3.5">
                 <div>
-                  <p className="text-[11px] uppercase tracking-wider text-muted-foreground">Total All-In Acquisition Cost</p>
+                  <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                    Total All-In Acquisition Cost
+                  </p>
                   <p className="font-mono text-lg font-semibold text-crown">
                     {calc.valid ? formatCurrency(calc.totalAllIn) : calc.error}
                   </p>

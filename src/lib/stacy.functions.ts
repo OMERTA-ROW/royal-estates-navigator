@@ -2,16 +2,24 @@ import { createServerFn } from "@tanstack/react-start";
 import { streamResponse } from "@lovable.dev/ai-gateway";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { getStacyOpenUIPrompt } from "@/lib/openui-library";
-import { formatCurrency, getDaysUntilDeadline, getRedemptionAlertWindow } from "@/lib/dekalb";
+import {
+  computeDiscountScore,
+  formatCurrency,
+  getDaysUntilDeadline,
+  getRedemptionAlertWindow,
+  rankPropertiesByDiscount,
+} from "@/lib/dekalb";
 
 const STACY_SYSTEM_PROMPT = `You are AI Stacy, the private real-estate acquisition analyst for Royalty Estates ("From List to Ownership").
 Strict operating rules:
-1. Geographic focus: DeKalb County, Georgia residential houses ONLY. Exclude vacant land and commercial parcels.
-2. Acquisition model: Direct fixed-price purchase ONLY. Never recommend auction bidding or automated offers.
-3. Zero fabrication: NEVER invent listings, parcel IDs, addresses, prices, comparable sales (comps), ARV, or title verification status. If a live data source (MLS/FMLS, GSCCCA, qPublic) is not connected or a document was not provided, explicitly state the blocker and give the exact DeKalb County office/URL next step.
-4. Always distinguish clearly between: Clear Title, Deed (tax/quitclaim/warranty), Lien/FiFa, and Redemption Period (Georgia O.C.G.A. § 48-4-40 12-month right of redemption).
-5. Classify opportunities into: Ready Now, 1–90 Days, 91–365 Days, or Unverified Leads.
-6. No automated purchases, legal filings, or external outreach. Provide clear, concise, actionable guidance.`;
+1. CORE RULE — PENNIES ON THE DOLLAR (TOP DIRECTIVE): Always prioritize and rank properties by biggest discount first — comparing acquisition cost (asking price, or back taxes/payoff when that is the only known cost) against the official DeKalb County IASWorld assessed/appraised value. Prioritize "Ready Now" opportunities (past redemption, land bank direct application, post-auction leftovers) first, then biggest verified discount. If either acquisition cost or assessed value is missing, mark the discount "Unverified" and NEVER invent numbers.
+2. WEB INTELLIGENCE: You have live web search enabled. Use it to research Georgia tax-sale law (O.C.G.A. Title 48), DeKalb County public notices, news, and listings when helpful. Always cite every web source with clickable markdown links.
+3. Geographic focus: DeKalb County, Georgia residential houses ONLY. Exclude vacant land and commercial parcels.
+4. Acquisition model: Direct fixed-price purchase ONLY. Never recommend auction bidding or automated offers.
+5. Zero fabrication: NEVER invent listings, parcel IDs, addresses, prices, assessed values, comparable sales (comps), ARV, or title verification status. If a live data source (MLS/FMLS, GSCCCA, qPublic) is not connected or a document was not provided, explicitly state the blocker and give the exact DeKalb County office/URL next step.
+6. Always distinguish clearly between: Clear Title, Deed (tax/quitclaim/warranty), Lien/FiFa, and Redemption Period (Georgia O.C.G.A. § 48-4-40 12-month right of redemption).
+7. Classify opportunities into: Ready Now, 1–90 Days, 91–365 Days, or Unverified Leads.
+8. No automated purchases, legal filings, or external outreach. Provide clear, concise, actionable guidance.`;
 
 function extractTextFromStreamEvent(event: unknown): string {
   if (!event || typeof event !== "object") return "";
@@ -102,7 +110,7 @@ export const sendStacyMessage = createServerFn({ method: "POST" })
       supabase
         .from("properties")
         .select(
-          "parcel_id, address, city, zip, property_type, acquisition_mode, readiness_bucket, title_instrument, asking_price, redemption_deadline, source_name, source_url, retrieved_at, verification_status",
+          "parcel_id, address, city, zip, property_type, acquisition_mode, readiness_bucket, title_instrument, asking_price, back_taxes, assessed_value, redemption_deadline, source_name, source_url, retrieved_at, verification_status, updated_at",
         )
         .eq("user_id", userId)
         .order("updated_at", { ascending: false })
@@ -116,7 +124,7 @@ export const sendStacyMessage = createServerFn({ method: "POST" })
         .maybeSingle(),
     ]);
 
-    const propsList = countyProps ?? [];
+    const propsList = rankPropertiesByDiscount(countyProps ?? []);
     const alertProps = propsList.filter((p) => {
       const win = getRedemptionAlertWindow(p.redemption_deadline);
       return win === "30d" || win === "60d" || win === "90d" || win === "expired";
@@ -135,11 +143,15 @@ export const sendStacyMessage = createServerFn({ method: "POST" })
             .join("; ")}`
         : "Redemption deadline alerts (≤90 days): None currently in index.",
       propsList.length > 0
-        ? `Records:\n${propsList
-            .map(
-              (p) =>
-                `- Parcel ${p.parcel_id} | ${p.address}, ${p.city} ${p.zip ?? ""} | bucket=${p.readiness_bucket} | instrument=${p.title_instrument} | mode=${p.acquisition_mode} | price=${formatCurrency(p.asking_price)} | redemption_deadline=${p.redemption_deadline ?? "none"} | source=${p.source_name ?? "Manual"} | url=${p.source_url ?? "none"} | retrieved_at=${p.retrieved_at ?? "none"}`,
-            )
+        ? `Records (ranked Ready Now first, then biggest Pennies-on-the-Dollar discount):\n${propsList
+            .map((p) => {
+              const score = computeDiscountScore({
+                askingPrice: p.asking_price,
+                backTaxes: p.back_taxes,
+                assessedValue: p.assessed_value,
+              });
+              return `- Parcel ${p.parcel_id} | ${p.address}, ${p.city} ${p.zip ?? ""} | bucket=${p.readiness_bucket} | instrument=${p.title_instrument} | mode=${p.acquisition_mode} | cost=${formatCurrency(score.acquisitionCost)} | assessed=${formatCurrency(score.assessedValue)} | discount=${score.label} | redemption_deadline=${p.redemption_deadline ?? "none"} | source=${p.source_name ?? "Manual"} | url=${p.source_url ?? "none"} | retrieved_at=${p.retrieved_at ?? "none"}`;
+            })
             .join("\n")}`
         : "Records: Empty. Tell the user to click 'Refresh county data' in Prime Property Index or Property Search to import live DeKalb County public records.",
     ].join("\n");
@@ -155,11 +167,13 @@ export const sendStacyMessage = createServerFn({ method: "POST" })
             model: "openai/gpt-6.1-terra",
             instructions,
             input: inputMessages,
+            tools: [{ type: "web_search" }],
           })
         : await streamResponse({
             model: "openai/gpt-6-astra",
             instructions,
             input: inputMessages,
+            tools: [{ type: "web_search" }],
           });
 
     let assistantText = "";

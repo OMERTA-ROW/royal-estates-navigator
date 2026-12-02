@@ -1,23 +1,43 @@
-import { useState } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { Suspense, lazy, useState } from "react";
+import { ClientOnly, createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Bookmark, ExternalLink, ArrowRight, RefreshCw, Clock } from "lucide-react";
+import {
+  Bookmark,
+  ExternalLink,
+  ArrowRight,
+  RefreshCw,
+  Clock,
+  Download,
+  MapPin,
+  Navigation,
+  Search,
+} from "lucide-react";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import {
   READINESS_BUCKETS,
   TITLE_INSTRUMENTS,
+  buildDirectionsUrls,
+  buildGoogleListingSearchUrl,
+  buildPropertiesCsv,
+  computeDiscountScore,
+  downloadBlob,
   formatCurrency,
   formatTimestamp,
   getDaysUntilDeadline,
   getRedemptionAlertWindow,
+  haversineMiles,
+  rankPropertiesByDiscount,
   type ReadinessBucket,
 } from "@/lib/dekalb";
 import { getLatestCountySync, refreshCountyData } from "@/lib/dekalb-sync.functions";
+import { geocodeMissingProperties } from "@/lib/dekalb-geo.functions";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
+
+const PropertyMap = lazy(() => import("@/components/PropertyMap"));
 
 export const Route = createFileRoute("/workspace/prime-index")({
   head: () => ({
@@ -46,8 +66,12 @@ function PrimeIndexPage() {
   const queryClient = useQueryClient();
   const [bucket, setBucket] = useState<ReadinessBucket | "all">("all");
   const [refreshing, setRefreshing] = useState(false);
+  const [geocoding, setGeocoding] = useState(false);
+  const [showMap, setShowMap] = useState(true);
+  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
   const runRefresh = useServerFn(refreshCountyData);
   const fetchLatestSync = useServerFn(getLatestCountySync);
+  const runGeocode = useServerFn(geocodeMissingProperties);
 
   const { data: properties = [], isLoading } = useQuery({
     queryKey: ["properties", user?.id],
@@ -90,6 +114,41 @@ function PrimeIndexPage() {
     }
   }
 
+  async function handleGeocodePins() {
+    if (!user) return;
+    setGeocoding(true);
+    try {
+      const res = await runGeocode();
+      if (res.checked === 0) {
+        toast.info("All current addresses have already been checked for map pins.");
+      } else {
+        toast.success(`Mapped ${res.geocodedCount} address(es) via US Census Geocoder.`);
+        await queryClient.invalidateQueries({ queryKey: ["properties"] });
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to geocode addresses.");
+    } finally {
+      setGeocoding(false);
+    }
+  }
+
+  function handleUseMyLocation() {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      toast.error("Browser location is not available on this device.");
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setUserLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        toast.success("Showing distances from your current location.");
+      },
+      () => {
+        toast.error("Location permission was denied.");
+      },
+      { enableHighAccuracy: false, timeout: 10_000 },
+    );
+  }
+
   async function toggleSaved(id: string, current: boolean) {
     const { error } = await supabase.from("properties").update({ is_saved: !current }).eq("id", id);
     if (error) {
@@ -99,8 +158,18 @@ function PrimeIndexPage() {
     await queryClient.invalidateQueries({ queryKey: ["properties"] });
   }
 
-  const filtered =
-    bucket === "all" ? properties : properties.filter((p) => p.readiness_bucket === bucket);
+  const ranked = rankPropertiesByDiscount(properties);
+  const filtered = bucket === "all" ? ranked : ranked.filter((p) => p.readiness_bucket === bucket);
+
+  function handleDownloadCsv() {
+    if (filtered.length === 0) {
+      toast.info("No properties in the current view to export.");
+      return;
+    }
+    const csv = buildPropertiesCsv(filtered);
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    downloadBlob(blob, `royalty-estates-dekalb-${bucket}.csv`);
+  }
 
   const redemptionAlerts = properties
     .map((p) => ({
@@ -137,6 +206,17 @@ function PrimeIndexPage() {
             >
               <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
               {refreshing ? "Refreshing..." : "Refresh county data"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={filtered.length === 0}
+              onClick={handleDownloadCsv}
+              className="gap-1.5 text-xs"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Download list
             </Button>
             <Link
               to="/workspace/property-search"
@@ -178,6 +258,67 @@ function PrimeIndexPage() {
                 </Link>
               ))}
             </div>
+          </section>
+        )}
+
+        {user && filtered.length > 0 && (
+          <section className="space-y-2.5 rounded-xl border border-border bg-card/80 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <MapPin className="h-4 w-4 text-crown" />
+                DeKalb Property Map (OpenStreetMap)
+              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleUseMyLocation}
+                  className="h-7 gap-1 px-2.5 text-[11px]"
+                >
+                  <Navigation className="h-3 w-3" />
+                  {userLocation ? "Location active" : "Use my location"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={geocoding}
+                  onClick={() => void handleGeocodePins()}
+                  className="h-7 px-2.5 text-[11px]"
+                >
+                  {geocoding ? "Geocoding..." : "Geocode pins"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setShowMap((v) => !v)}
+                  className="h-7 px-2 text-[11px]"
+                >
+                  {showMap ? "Hide map" : "Show map"}
+                </Button>
+              </div>
+            </div>
+            {showMap && (
+              <ClientOnly
+                fallback={
+                  <div className="flex h-[340px] items-center justify-center rounded-xl border border-border bg-background/50 text-xs text-muted-foreground">
+                    Loading map...
+                  </div>
+                }
+              >
+                <Suspense
+                  fallback={
+                    <div className="flex h-[340px] items-center justify-center rounded-xl border border-border bg-background/50 text-xs text-muted-foreground">
+                      Loading map...
+                    </div>
+                  }
+                >
+                  <PropertyMap properties={filtered} userLocation={userLocation} />
+                </Suspense>
+              </ClientOnly>
+            )}
           </section>
         )}
 
@@ -236,6 +377,23 @@ function PrimeIndexPage() {
             {filtered.map((p) => {
               const bucketInfo = READINESS_BUCKETS.find((b) => b.value === p.readiness_bucket);
               const titleInfo = TITLE_INSTRUMENTS.find((t) => t.value === p.title_instrument);
+              const discount = computeDiscountScore({
+                askingPrice: p.asking_price,
+                backTaxes: p.back_taxes,
+                assessedValue: p.assessed_value,
+              });
+              const dirs = buildDirectionsUrls({
+                address: p.address,
+                city: p.city,
+                state: p.state,
+                latitude: p.latitude,
+                longitude: p.longitude,
+              });
+              const googleSearchUrl = buildGoogleListingSearchUrl(p.address, p.city, p.state);
+              const distanceMiles =
+                userLocation && p.latitude != null && p.longitude != null
+                  ? haversineMiles(userLocation.lat, userLocation.lng, p.latitude, p.longitude)
+                  : null;
               return (
                 <div key={p.id} className="rounded-xl border border-border bg-card/80 p-4">
                   <div className="flex items-start justify-between gap-2">
@@ -243,6 +401,7 @@ function PrimeIndexPage() {
                       <p className="text-sm font-semibold text-foreground">{p.address}</p>
                       <p className="font-mono text-[11px] text-muted-foreground">
                         Parcel {p.parcel_id} • {p.city}, {p.state}
+                        {distanceMiles != null ? ` • ${distanceMiles} mi` : ""}
                       </p>
                     </div>
                     <button
@@ -263,11 +422,33 @@ function PrimeIndexPage() {
                     <span className="rounded border border-border px-2 py-0.5 text-foreground">
                       {titleInfo?.label ?? p.title_instrument}
                     </span>
-                    <span className="font-mono text-crown">{formatCurrency(p.asking_price)}</span>
+                    <span className="rounded border border-crown/40 bg-crown/10 px-2 py-0.5 font-mono text-crown">
+                      Discount: {discount.label}
+                    </span>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-muted-foreground">
+                    <span>Cost: {formatCurrency(discount.acquisitionCost)}</span>
+                    <span>Assessed: {formatCurrency(discount.assessedValue)}</span>
                   </div>
                   <div className="mt-3 flex items-center justify-between border-t border-border/60 pt-2.5 text-[11px] text-muted-foreground">
                     <span>Retrieved: {formatTimestamp(p.retrieved_at)}</span>
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <a
+                        href={googleSearchUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 hover:text-foreground"
+                      >
+                        <Search className="h-3 w-3" /> Google
+                      </a>
+                      <a
+                        href={dirs.google}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 hover:text-foreground"
+                      >
+                        <Navigation className="h-3 w-3" /> Directions
+                      </a>
                       {p.source_url && (
                         <a
                           href={p.source_url}

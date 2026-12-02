@@ -159,14 +159,18 @@ export type Database = {
           acquisition_mode: string
           address: string
           asking_price: number | null
+          assessed_value: number | null
           back_taxes: number | null
           city: string
           closing_costs: number | null
           county: string
           created_at: string
           estimated_rehab: number | null
+          geocoded_at: string | null
           id: string
           is_saved: boolean
+          latitude: number | null
+          longitude: number | null
           normalized_parcel_id: string
           notes: string | null
           parcel_id: string
@@ -187,14 +191,18 @@ export type Database = {
           acquisition_mode?: string
           address: string
           asking_price?: number | null
+          assessed_value?: number | null
           back_taxes?: number | null
           city?: string
           closing_costs?: number | null
           county?: string
           created_at?: string
           estimated_rehab?: number | null
+          geocoded_at?: string | null
           id?: string
           is_saved?: boolean
+          latitude?: number | null
+          longitude?: number | null
           normalized_parcel_id: string
           notes?: string | null
           parcel_id: string
@@ -215,14 +223,18 @@ export type Database = {
           acquisition_mode?: string
           address?: string
           asking_price?: number | null
+          assessed_value?: number | null
           back_taxes?: number | null
           city?: string
           closing_costs?: number | null
           county?: string
           created_at?: string
           estimated_rehab?: number | null
+          geocoded_at?: string | null
           id?: string
           is_saved?: boolean
+          latitude?: number | null
+          longitude?: number | null
           normalized_parcel_id?: string
           notes?: string | null
           parcel_id?: string

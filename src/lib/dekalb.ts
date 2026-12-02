@@ -356,3 +356,230 @@ export function formatTimestamp(value: string | null | undefined): string {
     minute: "2-digit",
   });
 }
+
+export interface DiscountScoreResult {
+  acquisitionCost: number | null;
+  assessedValue: number | null;
+  discountPct: number | null;
+  centsOnDollar: number | null;
+  label: string;
+}
+
+/**
+ * "Pennies on the Dollar" discount score: compares acquisition cost
+ * (asking_price, or back_taxes when asking_price is absent) against official
+ * DeKalb County IASWorld assessed/appraised value. Never invents missing values.
+ */
+export function computeDiscountScore(input: {
+  askingPrice: number | null | undefined;
+  backTaxes: number | null | undefined;
+  assessedValue: number | null | undefined;
+}): DiscountScoreResult {
+  const asking =
+    input.askingPrice != null && Number.isFinite(input.askingPrice) && input.askingPrice > 0
+      ? input.askingPrice
+      : null;
+  const taxes =
+    input.backTaxes != null && Number.isFinite(input.backTaxes) && input.backTaxes > 0
+      ? input.backTaxes
+      : null;
+  const acquisitionCost = asking ?? taxes;
+  const assessedValue =
+    input.assessedValue != null && Number.isFinite(input.assessedValue) && input.assessedValue > 0
+      ? input.assessedValue
+      : null;
+
+  if (acquisitionCost === null || assessedValue === null) {
+    return {
+      acquisitionCost,
+      assessedValue,
+      discountPct: null,
+      centsOnDollar: null,
+      label: "Unverified",
+    };
+  }
+
+  const discountPct = Math.round(((assessedValue - acquisitionCost) / assessedValue) * 100);
+  const centsOnDollar = Math.round((acquisitionCost / assessedValue) * 100);
+  return {
+    acquisitionCost,
+    assessedValue,
+    discountPct,
+    centsOnDollar,
+    label: `${discountPct}% off (${centsOnDollar}¢/$)`,
+  };
+}
+
+const READINESS_PRIORITY: Record<string, number> = {
+  ready_now: 0,
+  "1_90_days": 1,
+  "91_365_days": 2,
+  unverified: 3,
+};
+
+export interface RankableProperty {
+  readiness_bucket: string;
+  asking_price: number | null;
+  back_taxes: number | null;
+  assessed_value: number | null;
+  updated_at?: string | null;
+}
+
+/**
+ * Ranks properties by readiness ("ready_now" first) and then biggest
+ * pennies-on-the-dollar discount first (unverified discounts last).
+ */
+export function rankPropertiesByDiscount<T extends RankableProperty>(items: T[]): T[] {
+  return [...items].sort((a, b) => {
+    const pa = READINESS_PRIORITY[a.readiness_bucket] ?? 4;
+    const pb = READINESS_PRIORITY[b.readiness_bucket] ?? 4;
+    if (pa !== pb) return pa - pb;
+
+    const da = computeDiscountScore({
+      askingPrice: a.asking_price,
+      backTaxes: a.back_taxes,
+      assessedValue: a.assessed_value,
+    }).discountPct;
+    const db = computeDiscountScore({
+      askingPrice: b.asking_price,
+      backTaxes: b.back_taxes,
+      assessedValue: b.assessed_value,
+    }).discountPct;
+
+    if (da !== null && db !== null && da !== db) return db - da;
+    if (da !== null && db === null) return -1;
+    if (da === null && db !== null) return 1;
+
+    const ta = a.updated_at ? new Date(a.updated_at).getTime() : 0;
+    const tb = b.updated_at ? new Date(b.updated_at).getTime() : 0;
+    return tb - ta;
+  });
+}
+
+export function buildGoogleListingSearchUrl(
+  address: string,
+  city = "Decatur",
+  state = "GA",
+): string {
+  const query = `${address}, ${city}, ${state} real estate listing`;
+  return `https://www.google.com/search?q=${encodeURIComponent(query)}`;
+}
+
+export function buildDirectionsUrls(input: {
+  address: string;
+  city?: string | null;
+  state?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+}): { google: string; apple: string } {
+  const dest =
+    input.latitude != null && input.longitude != null
+      ? `${input.latitude},${input.longitude}`
+      : `${input.address}, ${input.city ?? "Decatur"}, ${input.state ?? "GA"}`;
+  return {
+    google: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}`,
+    apple: `https://maps.apple.com/?daddr=${encodeURIComponent(dest)}`,
+  };
+}
+
+export function haversineMiles(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 3958.8;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 10) / 10;
+}
+
+function csvEscape(value: string | number | null | undefined): string {
+  if (value == null) return "";
+  const str = String(value);
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export interface CsvExportProperty {
+  parcel_id: string;
+  address: string;
+  city: string;
+  state: string;
+  zip: string | null;
+  readiness_bucket: string;
+  title_instrument: string;
+  acquisition_mode: string;
+  asking_price: number | null;
+  back_taxes: number | null;
+  assessed_value: number | null;
+  redemption_deadline: string | null;
+  source_name: string | null;
+  source_url: string | null;
+  retrieved_at: string | null;
+}
+
+export function buildPropertiesCsv(items: CsvExportProperty[]): string {
+  const headers = [
+    "Parcel ID",
+    "Address",
+    "City",
+    "State",
+    "Zip",
+    "Readiness",
+    "Title Instrument",
+    "Acquisition Mode",
+    "Acquisition Cost",
+    "County Assessed Value",
+    "Discount Score",
+    "Redemption Deadline",
+    "Source",
+    "Source Link",
+    "Retrieved At",
+  ];
+
+  const rows = items.map((p) => {
+    const score = computeDiscountScore({
+      askingPrice: p.asking_price,
+      backTaxes: p.back_taxes,
+      assessedValue: p.assessed_value,
+    });
+    const bucketLabel =
+      READINESS_BUCKETS.find((b) => b.value === p.readiness_bucket)?.label ?? p.readiness_bucket;
+    const titleLabel =
+      TITLE_INSTRUMENTS.find((t) => t.value === p.title_instrument)?.label ?? p.title_instrument;
+    return [
+      p.parcel_id,
+      p.address,
+      p.city,
+      p.state,
+      p.zip ?? "",
+      bucketLabel,
+      titleLabel,
+      p.acquisition_mode,
+      score.acquisitionCost != null ? score.acquisitionCost : "Unverified",
+      score.assessedValue != null ? score.assessedValue : "Unverified",
+      score.label,
+      p.redemption_deadline ?? "",
+      p.source_name ?? "",
+      p.source_url ?? "",
+      p.retrieved_at ?? "",
+    ]
+      .map(csvEscape)
+      .join(",");
+  });
+
+  return [headers.map(csvEscape).join(","), ...rows].join("\r\n");
+}
+
+export function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
