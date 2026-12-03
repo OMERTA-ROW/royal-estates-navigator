@@ -26,7 +26,6 @@ import {
   buildGoogleListingSearchUrl,
   calculateAcquisitionCosts,
   computeAllInDeedEstimate,
-  computeDiscountScore,
   computeEquityAndInvestment,
   evaluatePrimeEstate,
   formatCurrency,
@@ -43,6 +42,7 @@ import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { getPromotionState } from "@/lib/prime-promotion.functions";
 import { evaluatePromotion } from "@/lib/prime-promotion";
+import { supportedDiscount } from "@/lib/supported-discount";
 
 export const Route = createFileRoute("/workspace/properties/$propertyId")({
   head: () => ({
@@ -166,6 +166,7 @@ function PropertyDetailPage() {
       })
     : null;
   const daysWithCounty = property ? getDaysWithCounty(property.tax_sale_date) : null;
+  const discount = property ? supportedDiscount(property) : null;
 
   const equityModel = property
     ? computeEquityAndInvestment({
@@ -370,24 +371,18 @@ function PropertyDetailPage() {
                 </div>
                 <div>
                   <span className="text-[11px] text-muted-foreground">
-                    Sale Price ({PRICE_STATUS_LABELS[priceStatus]})
+                    Asking Price ({PRICE_STATUS_LABELS[priceStatus]})
                   </span>
                   <p className="font-mono font-medium text-crown">
-                    {formatCurrency(property.asking_price ?? property.back_taxes)}
+                    {formatCurrency(property.asking_price)}
                   </p>
                 </div>
-                <div>
-                  <span className="text-[11px] text-muted-foreground">Pennies-on-the-Dollar</span>
-                  <p className="font-mono font-medium text-crown">
-                    {
-                      computeDiscountScore({
-                        askingPrice: property.asking_price,
-                        backTaxes: property.back_taxes,
-                        assessedValue: property.assessed_value,
-                      }).label
-                    }
-                  </p>
-                </div>
+                {discount && (
+                  <div>
+                    <span className="text-[11px] text-muted-foreground">Pennies-on-the-Dollar</span>
+                    <p className="font-mono font-medium text-crown">{discount.label}</p>
+                  </div>
+                )}
               </div>
               {priceStatus === "unverified" && priceContact && (
                 <div className="mt-3 rounded-lg border border-crown/30 bg-background/60 p-3 text-xs">

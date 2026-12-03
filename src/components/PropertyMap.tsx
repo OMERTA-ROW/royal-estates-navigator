@@ -1,11 +1,7 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
-import {
-  READINESS_BUCKETS,
-  buildDirectionsUrls,
-  computeDiscountScore,
-  haversineMiles,
-} from "@/lib/dekalb";
+import { READINESS_BUCKETS, buildDirectionsUrls, haversineMiles } from "@/lib/dekalb";
+import { supportedDiscount } from "@/lib/supported-discount";
 
 export interface MapPropertyItem {
   id: string;
@@ -17,6 +13,9 @@ export interface MapPropertyItem {
   asking_price: number | null;
   back_taxes: number | null;
   assessed_value: number | null;
+  price_status?: string | null;
+  source_url?: string | null;
+  price_source_url?: string | null;
   latitude: number | null;
   longitude: number | null;
 }
@@ -47,6 +46,9 @@ export default function PropertyMap({ properties, userLocation }: PropertyMapPro
       center: DEKALB_CENTER,
       zoom: 11,
       scrollWheelZoom: true,
+      zoomAnimation: false,
+      fadeAnimation: false,
+      markerZoomAnimation: false,
     });
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution: "&copy; OpenStreetMap contributors",
@@ -56,6 +58,7 @@ export default function PropertyMap({ properties, userLocation }: PropertyMapPro
     mapRef.current = map;
 
     return () => {
+      map.stop();
       map.remove();
       mapRef.current = null;
       layerRef.current = null;
@@ -84,11 +87,7 @@ export default function PropertyMap({ properties, userLocation }: PropertyMapPro
 
     for (const p of properties) {
       if (p.latitude == null || p.longitude == null) continue;
-      const score = computeDiscountScore({
-        askingPrice: p.asking_price,
-        backTaxes: p.back_taxes,
-        assessedValue: p.assessed_value,
-      });
+      const score = supportedDiscount(p);
       const bucketLabel =
         READINESS_BUCKETS.find((b) => b.value === p.readiness_bucket)?.label ?? p.readiness_bucket;
       const dirs = buildDirectionsUrls({
@@ -113,7 +112,7 @@ export default function PropertyMap({ properties, userLocation }: PropertyMapPro
         `<div style="min-width:190px;font-family:sans-serif;line-height:1.4;">
           <div style="font-weight:600;font-size:13px;">${escapeHtml(p.address)}</div>
           <div style="font-size:11px;color:#555;">Parcel ${escapeHtml(p.parcel_id)} &bull; ${escapeHtml(bucketLabel)}</div>
-          <div style="margin-top:4px;font-size:12px;"><strong>Discount:</strong> ${escapeHtml(score.label)}</div>
+          ${score ? `<div style="margin-top:4px;font-size:12px;"><strong>Discount:</strong> ${escapeHtml(score.label)}</div>` : ""}
           ${distText}
           <div style="margin-top:6px;display:flex;gap:8px;font-size:11px;">
             <a href="${dirs.google}" target="_blank" rel="noreferrer">Google Maps</a>

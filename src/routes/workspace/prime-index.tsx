@@ -48,6 +48,7 @@ import { toast } from "sonner";
 import { getPromotionState } from "@/lib/prime-promotion.functions";
 import { evaluatePromotion } from "@/lib/prime-promotion";
 import { PrimePromotionControls } from "@/components/PrimePromotionControls";
+import { supportedDiscount } from "@/lib/supported-discount";
 
 const PropertyMap = lazy(() => import("@/components/PropertyMap"));
 
@@ -203,7 +204,7 @@ function PrimeIndexPage() {
     downloadBlob(blob, `royalty-estates-dekalb-${bucket}.csv`);
   }
 
-  const redemptionAlerts = properties
+  const redemptionAlerts = visiblePool
     .map((p) => ({
       property: p,
       window: getRedemptionAlertWindow(p.redemption_deadline),
@@ -415,9 +416,7 @@ function PrimeIndexPage() {
           <p className="text-xs text-muted-foreground">Loading properties...</p>
         ) : filtered.length === 0 ? (
           <div className="rounded-xl border border-border bg-card/70 p-6 text-center text-xs text-muted-foreground">
-            <p className="font-medium text-foreground">
-              No verified DeKalb County properties in this bucket yet.
-            </p>
+            <p className="font-medium text-foreground">No verified listings available.</p>
             <p className="mt-1">
               Royalty Estates never fabricates listings or prices. Add a parcel from DeKalb County
               public records or import a PDF in Documents.
@@ -433,6 +432,7 @@ function PrimeIndexPage() {
                 backTaxes: p.back_taxes,
                 assessedValue: p.assessed_value,
               });
+              const supported = supportedDiscount(p);
               const priceStatus = resolvePriceStatus({
                 priceStatus: p.price_status,
                 askingPrice: p.asking_price,
@@ -500,11 +500,25 @@ function PrimeIndexPage() {
                     <span className="rounded border border-border px-2 py-0.5 text-foreground">
                       {titleInfo?.label ?? p.title_instrument}
                     </span>
-                    <span className="rounded border border-crown/40 bg-crown/10 px-2 py-0.5 font-mono text-crown">
-                      Discount: {discount.label}
-                    </span>
+                    {supported && (
+                      <span className="rounded border border-crown/40 bg-crown/10 px-2 py-0.5 font-mono text-crown">
+                        Discount: {supported.label}
+                      </span>
+                    )}
                   </div>
                   <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-muted-foreground">
+                    {p.asking_price != null && (
+                      <span>Asking price: {formatCurrency(p.asking_price)}</span>
+                    )}
+                    {p.back_taxes != null && (
+                      <span>Back taxes: {formatCurrency(p.back_taxes)}</span>
+                    )}
+                    {p.closing_costs != null && (
+                      <span>Closing fees: {formatCurrency(p.closing_costs)}</span>
+                    )}
+                    {p.additional_tax_liens != null && (
+                      <span>Additional tax liens: {formatCurrency(p.additional_tax_liens)}</span>
+                    )}
                     <span>
                       All-in to deed: {formatCurrency(allIn.estimatedAllIn)}{" "}
                       <span className="rounded border border-border px-1.5 py-0.5 font-sans text-[10px] text-foreground">

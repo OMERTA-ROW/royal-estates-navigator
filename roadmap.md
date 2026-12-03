@@ -6,3 +6,6 @@
 - [x] Commit final verification fixes.
 - [x] Apply DeKalb county-wide eligibility with configurable counties and required documented road access; keep budget unset.
 - [x] Verify updated criteria and commit without publishing.
+- [x] Audit synthetic runtime data: none found; preserve all 60 real records and keep fixtures only in automated tests.
+- [x] Omit unsupported discounts and use the verified-listings empty state.
+- [x] Verify residential fixed-price promotion, access and availability exclusions; commit unpublished.

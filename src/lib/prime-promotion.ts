@@ -10,6 +10,8 @@ export type PromotionParcel = Pick<
   | "user_id"
   | "county"
   | "city"
+  | "property_type"
+  | "acquisition_mode"
   | "parcel_id"
   | "asking_price"
   | "closing_costs"
@@ -35,6 +37,18 @@ export function evaluatePromotion(
   now = new Date(),
 ) {
   const reasons = [...isQualifyingPrimeEstate(parcel, now).reasons];
+  if (
+    !/residential|single.family|house/i.test(parcel.property_type) ||
+    /vacant|land|zoned|commercial|unverified/i.test(parcel.property_type)
+  ) {
+    reasons.push("Residential house not confirmed.");
+  }
+  if (
+    !/fixed.price|direct purchase|direct application/i.test(parcel.acquisition_mode) ||
+    /auction|bidding/i.test(parcel.acquisition_mode.replace(/non-auction/gi, ""))
+  ) {
+    reasons.push("Fixed-price direct purchase not confirmed.");
+  }
   const evidence = observations
     .filter((e) => e.user_id === parcel.user_id && e.property_id === parcel.id)
     .sort(

@@ -14,6 +14,8 @@ const parcel: PromotionParcel = {
   user_id: "owner-a",
   county: "DeKalb County, GA",
   city: "Decatur",
+  property_type: "Single-Family Residential",
+  acquisition_mode: "Fixed-Price Direct Purchase",
   parcel_id: "15-123-04-001",
   asking_price: 10000,
   closing_costs: 500,
@@ -143,6 +145,26 @@ describe("Current county evidence promotion", () => {
         { ...criteria, require_road_access: true },
       ).qualifies,
     ).toBe(true);
+  });
+  it("requires a residential house and fixed-price direct purchase", () => {
+    for (const property_type of [
+      "Vacant Residential Land",
+      "Residential-Zoned County Property",
+      "Commercial",
+      "Unverified",
+    ]) {
+      expect(
+        evaluatePromotion({ ...parcel, property_type }, criteria, [evidence], now).qualifies,
+      ).toBe(false);
+    }
+    expect(
+      evaluatePromotion(
+        { ...parcel, acquisition_mode: "Auction bidding" },
+        criteria,
+        [evidence],
+        now,
+      ).qualifies,
+    ).toBe(false);
   });
   it("isolates criteria and evidence between owners", () => {
     expect(check({ user_id: "owner-b" }).qualifies).toBe(false);

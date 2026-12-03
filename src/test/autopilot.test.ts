@@ -77,6 +77,8 @@ describe("County Records Autopilot domain rules", () => {
       { watch_reason: "scheduled_auction", redemption_deadline: null },
       {
         id: "parcel",
+        property_type: "Single-Family Residential",
+        acquisition_mode: "Fixed-Price Direct Purchase",
         user_id: "owner",
         county: "DeKalb",
         city: "Decatur",
