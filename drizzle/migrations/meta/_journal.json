@@ -36,6 +36,13 @@
       "when": 1796247234001,
       "tag": "0004_add_prime_estates_qualification_and_redemption_fields",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796258429302,
+      "tag": "0005_parcel_offerings_and_dedup",
+      "breakpoints": true
     }
   ]
 }
