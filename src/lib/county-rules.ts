@@ -4,6 +4,15 @@ export interface CountyOfficeContact {
   url: string;
 }
 
+export interface CountyOpenRecordsOffice {
+  officeKey: string;
+  officeName: string;
+  recipientEmail: string;
+  phone: string;
+  url: string;
+  recordsScope: string;
+}
+
 export interface CountyAcquisitionRules {
   countyKey: string;
   countyLabel: string;
@@ -12,10 +21,13 @@ export interface CountyAcquisitionRules {
   redemptionStatute: string;
   barmentNoticeStatute: string;
   surplusStatute: string;
+  openRecordsStatute: string;
+  openRecordsResponseBusinessDays: number;
   leftoverInventoryHolders: string[];
   taxOffice: CountyOfficeContact;
   surplusOffice: CountyOfficeContact;
   landBankOffice: CountyOfficeContact;
+  openRecordsOffices: CountyOpenRecordsOffice[];
   liensRegistry: {
     name: string;
     url: string;
@@ -32,6 +44,8 @@ export const COUNTY_RULES_REGISTRY: Record<string, CountyAcquisitionRules> = {
     redemptionStatute: "O.C.G.A. § 48-4-40",
     barmentNoticeStatute: "O.C.G.A. § 48-4-45 (Notice of Foreclosure of Right to Redeem)",
     surplusStatute: "O.C.G.A. § 36-9-3",
+    openRecordsStatute: "Georgia Open Records Act (O.C.G.A. § 50-18-70 et seq.)",
+    openRecordsResponseBusinessDays: 3,
     leftoverInventoryHolders: ["DeKalb County", "DeKalb Regional Land Bank Authority (DRLBA)"],
     taxOffice: {
       name: "DeKalb County Tax Commissioner",
@@ -48,6 +62,44 @@ export const COUNTY_RULES_REGISTRY: Record<string, CountyAcquisitionRules> = {
       phone: "(404) 371-2041",
       url: "https://drlb.org/property-listings",
     },
+    openRecordsOffices: [
+      {
+        officeKey: "dekalb_tax_commissioner",
+        officeName: "DeKalb County Tax Commissioner",
+        recipientEmail: "proptax@dekalbcountyga.gov",
+        phone: "(404) 298-4000",
+        url: "https://dekalbtax.org/",
+        recordsScope:
+          "post-auction tax-sale results, struck-off/leftover residential parcels, redemption deadlines, and tax payoff / FiFa amounts",
+      },
+      {
+        officeKey: "dekalb_sheriff_tax_sale",
+        officeName: "DeKalb County Sheriff — Tax Sale Office",
+        recipientEmail: "openrecords@dekalbcountyga.gov",
+        phone: "(404) 298-8111",
+        url: "https://www.dekalbsheriff.org/",
+        recordsScope:
+          "tax-sale execution results, struck-off residential properties not returning to auction, sale dates, and opening/minimum bid or redemption figures",
+      },
+      {
+        officeKey: "dekalb_drlba",
+        officeName: "DeKalb Regional Land Bank Authority (DRLBA)",
+        recipientEmail: "info@drlb.org",
+        phone: "(404) 371-2041",
+        url: "https://drlb.org/property-listings",
+        recordsScope:
+          "current residential property inventory available for direct acquisition, parcel IDs, addresses, and published disposition/minimum offer prices",
+      },
+      {
+        officeKey: "dekalb_county_surplus",
+        officeName: "DeKalb County Surplus & County-Owned Property",
+        recipientEmail: "openrecords@dekalbcountyga.gov",
+        phone: "(404) 371-2257",
+        url: "https://dekalbcountyga.gov/departments/gis/surplus-county-property",
+        recordsScope:
+          "surplus and county-owned residential properties (O.C.G.A. § 36-9-3) held by DeKalb County with parcel IDs, addresses, and fixed or appraised disposition prices",
+      },
+    ],
     liensRegistry: {
       name: "GSCCCA (Paid Subscription Required)",
       url: "https://www.gsccca.org/",
@@ -62,4 +114,8 @@ export function getCountyRules(county?: string | null): CountyAcquisitionRules {
     return COUNTY_RULES_REGISTRY["dekalb_ga"]!;
   }
   return COUNTY_RULES_REGISTRY["dekalb_ga"]!;
+}
+
+export function listConfiguredCounties(): CountyAcquisitionRules[] {
+  return Object.values(COUNTY_RULES_REGISTRY);
 }

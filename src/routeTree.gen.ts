@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as SessionsSessionIdRouteImport } from './routes/sessions.$sessionId'
+import { Route as WorkspaceAutopilotRouteImport } from './routes/workspace/autopilot'
 import { Route as WorkspaceDocumentsRouteImport } from './routes/workspace/documents'
 import { Route as WorkspaceDueDiligenceRouteImport } from './routes/workspace/due-diligence'
 import { Route as WorkspaceMarketResearchRouteImport } from './routes/workspace/market-research'
@@ -21,6 +22,7 @@ import { Route as WorkspacePropertySearchRouteImport } from './routes/workspace/
 import { Route as WorkspaceReportsRouteImport } from './routes/workspace/reports'
 import { Route as WorkspaceSavedRouteImport } from './routes/workspace/saved'
 import { Route as WorkspaceWorkflowsRouteImport } from './routes/workspace/workflows'
+import { Route as ApiPublicAutopilotTickRouteImport } from './routes/api/public/autopilot-tick'
 import { Route as ApiPublicDailyCountyRefreshRouteImport } from './routes/api/public/daily-county-refresh'
 import { Route as WorkspacePropertiesPropertyIdRouteImport } from './routes/workspace/properties.$propertyId'
 
@@ -37,6 +39,11 @@ const AuthRoute = AuthRouteImport.update({
 const SessionsSessionIdRoute = SessionsSessionIdRouteImport.update({
   id: '/sessions/$sessionId',
   path: '/sessions/$sessionId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WorkspaceAutopilotRoute = WorkspaceAutopilotRouteImport.update({
+  id: '/workspace/autopilot',
+  path: '/workspace/autopilot',
   getParentRoute: () => rootRouteImport,
 } as any)
 const WorkspaceDocumentsRoute = WorkspaceDocumentsRouteImport.update({
@@ -84,6 +91,11 @@ const WorkspaceWorkflowsRoute = WorkspaceWorkflowsRouteImport.update({
   path: '/workspace/workflows',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicAutopilotTickRoute = ApiPublicAutopilotTickRouteImport.update({
+  id: '/api/public/autopilot-tick',
+  path: '/api/public/autopilot-tick',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicDailyCountyRefreshRoute =
   ApiPublicDailyCountyRefreshRouteImport.update({
     id: '/api/public/daily-county-refresh',
@@ -101,6 +113,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/sessions/$sessionId': typeof SessionsSessionIdRoute
+  '/workspace/autopilot': typeof WorkspaceAutopilotRoute
   '/workspace/documents': typeof WorkspaceDocumentsRoute
   '/workspace/due-diligence': typeof WorkspaceDueDiligenceRoute
   '/workspace/market-research': typeof WorkspaceMarketResearchRoute
@@ -110,6 +123,7 @@ export interface FileRoutesByFullPath {
   '/workspace/reports': typeof WorkspaceReportsRoute
   '/workspace/saved': typeof WorkspaceSavedRoute
   '/workspace/workflows': typeof WorkspaceWorkflowsRoute
+  '/api/public/autopilot-tick': typeof ApiPublicAutopilotTickRoute
   '/api/public/daily-county-refresh': typeof ApiPublicDailyCountyRefreshRoute
   '/workspace/properties/$propertyId': typeof WorkspacePropertiesPropertyIdRoute
 }
@@ -117,6 +131,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/sessions/$sessionId': typeof SessionsSessionIdRoute
+  '/workspace/autopilot': typeof WorkspaceAutopilotRoute
   '/workspace/documents': typeof WorkspaceDocumentsRoute
   '/workspace/due-diligence': typeof WorkspaceDueDiligenceRoute
   '/workspace/market-research': typeof WorkspaceMarketResearchRoute
@@ -126,6 +141,7 @@ export interface FileRoutesByTo {
   '/workspace/reports': typeof WorkspaceReportsRoute
   '/workspace/saved': typeof WorkspaceSavedRoute
   '/workspace/workflows': typeof WorkspaceWorkflowsRoute
+  '/api/public/autopilot-tick': typeof ApiPublicAutopilotTickRoute
   '/api/public/daily-county-refresh': typeof ApiPublicDailyCountyRefreshRoute
   '/workspace/properties/$propertyId': typeof WorkspacePropertiesPropertyIdRoute
 }
@@ -134,6 +150,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/sessions/$sessionId': typeof SessionsSessionIdRoute
+  '/workspace/autopilot': typeof WorkspaceAutopilotRoute
   '/workspace/documents': typeof WorkspaceDocumentsRoute
   '/workspace/due-diligence': typeof WorkspaceDueDiligenceRoute
   '/workspace/market-research': typeof WorkspaceMarketResearchRoute
@@ -143,6 +160,7 @@ export interface FileRoutesById {
   '/workspace/reports': typeof WorkspaceReportsRoute
   '/workspace/saved': typeof WorkspaceSavedRoute
   '/workspace/workflows': typeof WorkspaceWorkflowsRoute
+  '/api/public/autopilot-tick': typeof ApiPublicAutopilotTickRoute
   '/api/public/daily-county-refresh': typeof ApiPublicDailyCountyRefreshRoute
   '/workspace/properties/$propertyId': typeof WorkspacePropertiesPropertyIdRoute
 }
@@ -152,6 +170,7 @@ export interface FileRouteTypes {
     | '/'
     | '/auth'
     | '/sessions/$sessionId'
+    | '/workspace/autopilot'
     | '/workspace/documents'
     | '/workspace/due-diligence'
     | '/workspace/market-research'
@@ -161,6 +180,7 @@ export interface FileRouteTypes {
     | '/workspace/reports'
     | '/workspace/saved'
     | '/workspace/workflows'
+    | '/api/public/autopilot-tick'
     | '/api/public/daily-county-refresh'
     | '/workspace/properties/$propertyId'
   fileRoutesByTo: FileRoutesByTo
@@ -168,6 +188,7 @@ export interface FileRouteTypes {
     | '/'
     | '/auth'
     | '/sessions/$sessionId'
+    | '/workspace/autopilot'
     | '/workspace/documents'
     | '/workspace/due-diligence'
     | '/workspace/market-research'
@@ -177,6 +198,7 @@ export interface FileRouteTypes {
     | '/workspace/reports'
     | '/workspace/saved'
     | '/workspace/workflows'
+    | '/api/public/autopilot-tick'
     | '/api/public/daily-county-refresh'
     | '/workspace/properties/$propertyId'
   id:
@@ -184,6 +206,7 @@ export interface FileRouteTypes {
     | '/'
     | '/auth'
     | '/sessions/$sessionId'
+    | '/workspace/autopilot'
     | '/workspace/documents'
     | '/workspace/due-diligence'
     | '/workspace/market-research'
@@ -193,6 +216,7 @@ export interface FileRouteTypes {
     | '/workspace/reports'
     | '/workspace/saved'
     | '/workspace/workflows'
+    | '/api/public/autopilot-tick'
     | '/api/public/daily-county-refresh'
     | '/workspace/properties/$propertyId'
   fileRoutesById: FileRoutesById
@@ -201,6 +225,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthRoute: typeof AuthRoute
   SessionsSessionIdRoute: typeof SessionsSessionIdRoute
+  WorkspaceAutopilotRoute: typeof WorkspaceAutopilotRoute
   WorkspaceDocumentsRoute: typeof WorkspaceDocumentsRoute
   WorkspaceDueDiligenceRoute: typeof WorkspaceDueDiligenceRoute
   WorkspaceMarketResearchRoute: typeof WorkspaceMarketResearchRoute
@@ -210,6 +235,7 @@ export interface RootRouteChildren {
   WorkspaceReportsRoute: typeof WorkspaceReportsRoute
   WorkspaceSavedRoute: typeof WorkspaceSavedRoute
   WorkspaceWorkflowsRoute: typeof WorkspaceWorkflowsRoute
+  ApiPublicAutopilotTickRoute: typeof ApiPublicAutopilotTickRoute
   ApiPublicDailyCountyRefreshRoute: typeof ApiPublicDailyCountyRefreshRoute
   WorkspacePropertiesPropertyIdRoute: typeof WorkspacePropertiesPropertyIdRoute
 }
@@ -235,6 +261,13 @@ declare module '@tanstack/react-router' {
       path: '/sessions/$sessionId'
       fullPath: '/sessions/$sessionId'
       preLoaderRoute: typeof SessionsSessionIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/workspace/autopilot': {
+      id: '/workspace/autopilot'
+      path: '/workspace/autopilot'
+      fullPath: '/workspace/autopilot'
+      preLoaderRoute: typeof WorkspaceAutopilotRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/workspace/documents': {
@@ -300,6 +333,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WorkspaceWorkflowsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/autopilot-tick': {
+      id: '/api/public/autopilot-tick'
+      path: '/api/public/autopilot-tick'
+      fullPath: '/api/public/autopilot-tick'
+      preLoaderRoute: typeof ApiPublicAutopilotTickRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/daily-county-refresh': {
       id: '/api/public/daily-county-refresh'
       path: '/api/public/daily-county-refresh'
@@ -321,6 +361,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthRoute: AuthRoute,
   SessionsSessionIdRoute: SessionsSessionIdRoute,
+  WorkspaceAutopilotRoute: WorkspaceAutopilotRoute,
   WorkspaceDocumentsRoute: WorkspaceDocumentsRoute,
   WorkspaceDueDiligenceRoute: WorkspaceDueDiligenceRoute,
   WorkspaceMarketResearchRoute: WorkspaceMarketResearchRoute,
@@ -330,6 +371,7 @@ const rootRouteChildren: RootRouteChildren = {
   WorkspaceReportsRoute: WorkspaceReportsRoute,
   WorkspaceSavedRoute: WorkspaceSavedRoute,
   WorkspaceWorkflowsRoute: WorkspaceWorkflowsRoute,
+  ApiPublicAutopilotTickRoute: ApiPublicAutopilotTickRoute,
   ApiPublicDailyCountyRefreshRoute: ApiPublicDailyCountyRefreshRoute,
   WorkspacePropertiesPropertyIdRoute: WorkspacePropertiesPropertyIdRoute,
 }

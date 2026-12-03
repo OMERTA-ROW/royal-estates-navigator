@@ -5,7 +5,14 @@ export const refreshCountyData = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { syncDeKalbCountyDataForUser } = await import("@/lib/dekalb-importers.server");
-    return syncDeKalbCountyDataForUser(context.supabase, context.userId, "manual");
+    const { recheckWatchlistForUser } = await import("@/lib/autopilot-engine.server");
+    const syncResult = await syncDeKalbCountyDataForUser(
+      context.supabase,
+      context.userId,
+      "manual",
+    );
+    const watchlistResult = await recheckWatchlistForUser(context.supabase, context.userId);
+    return { ...syncResult, watchlistResult };
   });
 
 export const getLatestCountySync = createServerFn({ method: "GET" })

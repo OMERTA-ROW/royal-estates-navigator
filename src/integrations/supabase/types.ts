@@ -14,6 +14,97 @@ export type Database = {
   }
   public: {
     Tables: {
+      autopilot_activity_log: {
+        Row: {
+          county_key: string
+          created_at: string
+          details: NonNullable<Json>
+          event_type: string
+          id: string
+          summary: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          county_key?: string
+          created_at?: string
+          details?: NonNullable<Json>
+          event_type: string
+          id?: string
+          summary: string
+          user_id: string
+        }
+        Update: {
+          county_key?: string
+          created_at?: string
+          details?: NonNullable<Json>
+          event_type?: string
+          id?: string
+          summary?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      autopilot_review_queue: {
+        Row: {
+          attachment_name: string | null
+          county_key: string
+          created_at: string
+          extracted_address: string | null
+          extracted_parcel_id: string | null
+          gmail_message_id: string | null
+          id: string
+          raw_snippet: string | null
+          reason: string
+          request_id: string | null
+          sender_email: string | null
+          status: string
+          subject: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          attachment_name?: string | null
+          county_key: string
+          created_at?: string
+          extracted_address?: string | null
+          extracted_parcel_id?: string | null
+          gmail_message_id?: string | null
+          id?: string
+          raw_snippet?: string | null
+          reason: string
+          request_id?: string | null
+          sender_email?: string | null
+          status?: string
+          subject?: string | null
+          user_id: string
+        }
+        Update: {
+          attachment_name?: string | null
+          county_key?: string
+          created_at?: string
+          extracted_address?: string | null
+          extracted_parcel_id?: string | null
+          gmail_message_id?: string | null
+          id?: string
+          raw_snippet?: string | null
+          reason?: string
+          request_id?: string | null
+          sender_email?: string | null
+          status?: string
+          subject?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "autopilot_review_queue_request_id_fkey"
+            columns: ["request_id"]
+            isOneToOne: false
+            referencedRelation: "records_requests"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       chat_messages: {
         Row: {
           content: string
@@ -76,6 +167,46 @@ export type Database = {
           id?: string
           model_id?: string
           title?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      county_autopilot_schedules: {
+        Row: {
+          cadence: string
+          county_key: string
+          county_label: string
+          created_at: string
+          enabled: boolean
+          id: string
+          last_requested_at: string | null
+          next_request_due_at: string | null
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          cadence?: string
+          county_key: string
+          county_label: string
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          last_requested_at?: string | null
+          next_request_due_at?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          cadence?: string
+          county_key?: string
+          county_label?: string
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          last_requested_at?: string | null
+          next_request_due_at?: string | null
           updated_at?: string
           user_id?: string
         }
@@ -355,6 +486,151 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      property_watchlist: {
+        Row: {
+          address: string
+          asking_price: number | null
+          back_taxes: number | null
+          city: string
+          county_key: string
+          created_at: string
+          id: string
+          last_checked_at: string | null
+          normalized_parcel_id: string
+          notes: string | null
+          parcel_id: string
+          promoted_at: string | null
+          promoted_property_id: string | null
+          redemption_deadline: string | null
+          source_name: string | null
+          source_url: string | null
+          state: string
+          status: string
+          tax_sale_date: string | null
+          updated_at: string
+          user_id: string
+          watch_reason: string
+        }
+        ComputedFields: never
+        Insert: {
+          address: string
+          asking_price?: number | null
+          back_taxes?: number | null
+          city?: string
+          county_key: string
+          created_at?: string
+          id?: string
+          last_checked_at?: string | null
+          normalized_parcel_id: string
+          notes?: string | null
+          parcel_id: string
+          promoted_at?: string | null
+          promoted_property_id?: string | null
+          redemption_deadline?: string | null
+          source_name?: string | null
+          source_url?: string | null
+          state?: string
+          status?: string
+          tax_sale_date?: string | null
+          updated_at?: string
+          user_id: string
+          watch_reason: string
+        }
+        Update: {
+          address?: string
+          asking_price?: number | null
+          back_taxes?: number | null
+          city?: string
+          county_key?: string
+          created_at?: string
+          id?: string
+          last_checked_at?: string | null
+          normalized_parcel_id?: string
+          notes?: string | null
+          parcel_id?: string
+          promoted_at?: string | null
+          promoted_property_id?: string | null
+          redemption_deadline?: string | null
+          source_name?: string | null
+          source_url?: string | null
+          state?: string
+          status?: string
+          tax_sale_date?: string | null
+          updated_at?: string
+          user_id?: string
+          watch_reason?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "property_watchlist_promoted_property_id_fkey"
+            columns: ["promoted_property_id"]
+            isOneToOne: false
+            referencedRelation: "properties"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      records_requests: {
+        Row: {
+          body: string
+          county_key: string
+          created_at: string
+          gmail_message_id: string | null
+          gmail_thread_id: string | null
+          id: string
+          last_error: string | null
+          office_key: string
+          office_name: string
+          recipient_email: string
+          replied_at: string | null
+          reply_due_at: string | null
+          sent_at: string | null
+          status: string
+          subject: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          body: string
+          county_key: string
+          created_at?: string
+          gmail_message_id?: string | null
+          gmail_thread_id?: string | null
+          id?: string
+          last_error?: string | null
+          office_key: string
+          office_name: string
+          recipient_email: string
+          replied_at?: string | null
+          reply_due_at?: string | null
+          sent_at?: string | null
+          status?: string
+          subject: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          body?: string
+          county_key?: string
+          created_at?: string
+          gmail_message_id?: string | null
+          gmail_thread_id?: string | null
+          id?: string
+          last_error?: string | null
+          office_key?: string
+          office_name?: string
+          recipient_email?: string
+          replied_at?: string | null
+          reply_due_at?: string | null
+          sent_at?: string | null
+          status?: string
+          subject?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
       }
     }
     Views: {

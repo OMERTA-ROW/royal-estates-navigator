@@ -12,6 +12,7 @@ import {
   FileText,
   FileSpreadsheet,
   Workflow,
+  Mail,
   MessageSquare,
   Trash2,
   LogOut,
@@ -35,6 +36,7 @@ const NAV_ITEMS = [
   { label: "Due Diligence", to: "/workspace/due-diligence", icon: ShieldCheck },
   { label: "Documents", to: "/workspace/documents", icon: FileText },
   { label: "Reports", to: "/workspace/reports", icon: FileSpreadsheet },
+  { label: "Records Autopilot", to: "/workspace/autopilot", icon: Mail },
   { label: "Workflows", to: "/workspace/workflows", icon: Workflow },
 ] as const;
 
