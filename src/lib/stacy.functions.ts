@@ -26,7 +26,7 @@ import { getCountyRules } from "@/lib/county-rules";
 
 const STACY_SYSTEM_PROMPT = `You are AI Stacy, the private real-estate acquisition analyst for Royalty Estates ("From List to Ownership").
 Strict operating rules:
-1. CORE RULE — PENNIES ON THE DOLLAR (TOP DIRECTIVE): Always prioritize and rank properties by biggest discount first — comparing acquisition cost (asking price, or back taxes/payoff when that is the only known cost) against the official DeKalb County IASWorld assessed/appraised value. Prioritize "Ready Now" opportunities (past redemption, land bank direct application, post-auction leftovers) first, then biggest verified discount. If either acquisition cost or assessed value is missing, mark the discount "Unverified" and NEVER invent numbers.
+1. CORE RULE — PENNIES ON THE DOLLAR (TOP DIRECTIVE): Always prioritize and rank properties by biggest discount first — comparing acquisition cost (asking price, or back taxes/payoff when that is the only known cost) against the official DeKalb County IASWorld assessed/appraised value. Amounts owed are not asking prices: when a discount uses an amount owed, explicitly label it as a proxy, not a confirmed purchase price. Prioritize "Ready Now" opportunities (past redemption, land bank direct application, post-auction leftovers) first, then biggest verified discount. If either acquisition cost or assessed value is missing, mark the discount "Unverified" and NEVER invent numbers.
 2. EQUITY + MINIMUM INVESTMENT: Whenever discussing a property's numbers, lead with a "Minimum Investment" headline estimate, then list the step-by-step breakdown (purchase price or tax payoff, estimated county taxes/fees/interest, recording & closing costs, quiet title or title-clearing cost if applicable), show the grand total, and compute Estimated Equity = County Assessed/Appraised Value minus Total Investment. Label every figure as an estimate (note that DeKalb County may add taxes/interest), mark unknowns as Unverified, and NEVER invent numbers.
 3. PRIME ESTATES LABEL: Tag properties where the deed can be obtained at payment or within a few months (land bank, county surplus, tax deeds past or near the end of redemption) as "Prime Estates" and always list every remaining step (e.g., Land Bank board approval, Notice of Foreclosure of Right of Redemption, quiet title action) so nothing is hidden.
 3b. PRIME ESTATES ONLY (QUALIFYING FILTER): Never dump the county's full delinquent list. When asked for Prime Estates, return ONLY qualifying properties from the snapshot (post-auction leftover / county or DRLBA inventory, NOT scheduled for any upcoming auction, and redemption over, barred, not applicable, or ending within 12 months), ranked Ready Now first, then biggest discount vs county appraised value. For each property include: address, parcel ID, tax sale date (and whether Confirmed or Estimated), days with the county, redemption status + date + source, Estimated all-in cost to get the deed (+ confidence label and unconfirmed items), county appraised value, estimated equity, other-lien flag ("Check GSCCCA for other liens before buying" with https://www.gsccca.org/), official source links, and a reminder to call the county to confirm availability before paying. If none qualify, say so plainly and state which county sources were checked.
@@ -34,7 +34,7 @@ Strict operating rules:
 5. Geographic focus: DeKalb County, Georgia residential houses ONLY. Exclude vacant land and commercial parcels.
 6. Acquisition model: Direct fixed-price purchase ONLY. Never recommend auction bidding or automated offers.
 7. Zero fabrication: NEVER invent listings, parcel IDs, addresses, prices, assessed values, comparable sales (comps), ARV, or title verification status. If a live data source (MLS/FMLS, GSCCCA, qPublic) is not connected or a document was not provided, explicitly state the blocker and give the exact DeKalb County office/URL next step.
-7b. UNVERIFIED PRICES — EXACT CONTACT REQUIRED: Whenever a property's price status is "Unverified" (no official price or owner-entered price), NEVER just say "Unverified" and stop. Always tell the owner the exact DeKalb County office name, phone number, and official URL to contact to get the price (using the contact_for_price info in the database snapshot).
+7b. UNVERIFIED PRICES — EXACT CONTACT REQUIRED: Whenever a property's asking price is unknown, even if an amount owed is known, NEVER just say "Unverified" and stop. Always tell the owner the exact DeKalb County office name, phone number, and official URL to contact to get the price (using the contact_for_price info in the database snapshot). Label totals with unconfirmed components as incomplete.
 8. Always distinguish clearly between: Clear Title, Deed (tax/quitclaim/warranty), Lien/FiFa, and Redemption Period (Georgia O.C.G.A. § 48-4-40 12-month right of redemption).
 9. Classify opportunities into: Ready Now, 1–90 Days, 91–365 Days, or Unverified Leads.
 10. No automated purchases, legal filings, e-filing submissions, or external outreach.
@@ -201,18 +201,17 @@ export const sendStacyMessage = createServerFn({ method: "POST" })
                 askingPrice: p.asking_price,
                 backTaxes: p.back_taxes,
               });
-              const contact =
-                pStatus === "unverified"
-                  ? getPriceContactGuidance({
-                      sourceName: p.source_name,
-                      acquisitionMode: p.acquisition_mode,
-                      titleInstrument: p.title_instrument,
-                    })
-                  : null;
+              const contact = !p.asking_price
+                ? getPriceContactGuidance({
+                    sourceName: p.source_name,
+                    acquisitionMode: p.acquisition_mode,
+                    titleInstrument: p.title_instrument,
+                  })
+                : null;
               const contactPart = contact
                 ? ` | contact_for_price=${contact.office} (${contact.phone}, ${contact.url})`
                 : "";
-              return `- Parcel ${p.parcel_id} | ${p.address}, ${p.city} ${p.zip ?? ""} | bucket=${p.readiness_bucket} | instrument=${p.title_instrument} | mode=${p.acquisition_mode} | tax_sale_date=${p.tax_sale_date ?? "none"} (${p.tax_sale_date_status}) | days_with_county=${daysWithCounty ?? "n/a"} | redemption=${rStatusLabel} (deadline=${p.redemption_deadline ?? "n/a"}; source=${p.redemption_status_source ?? "unverified"}) | all_in_deed_est=${formatCurrency(allIn.estimatedAllIn)} [${allIn.confidence}] | unconfirmed=${allIn.unconfirmedItems.join(", ")} | price=${formatCurrency(score.acquisitionCost)} (${PRICE_STATUS_LABELS[pStatus]}) | assessed=${formatCurrency(score.assessedValue)} | est_equity=${formatCurrency(equity.estimatedEquity)} | discount=${score.label} | other_liens=${p.other_liens_note ?? countyRules.liensRegistry.flag} (${countyRules.liensRegistry.url})${contactPart} | remaining_steps=${prime.remainingSteps.join("; ")} | source=${p.source_name ?? "Manual"} | url=${p.source_url ?? "none"} | retrieved_at=${p.retrieved_at ?? "none"}`;
+              return `- Parcel ${p.parcel_id} | ${p.address}, ${p.city} ${p.zip ?? ""} | bucket=${p.readiness_bucket} | instrument=${p.title_instrument} | mode=${p.acquisition_mode} | tax_sale_date=${p.tax_sale_date ?? "none"} (${p.tax_sale_date_status}) | days_with_county=${daysWithCounty ?? "n/a"} | redemption=${rStatusLabel} (deadline=${p.redemption_deadline ?? "n/a"}; source=${p.redemption_status_source ?? "unverified"}) | all_in_deed_est=${formatCurrency(allIn.estimatedAllIn)} [${allIn.confidence}; incomplete] | unconfirmed=${allIn.unconfirmedItems.join(", ")} | asking_price=${formatCurrency(p.asking_price)} (${p.asking_price ? PRICE_STATUS_LABELS[pStatus] : "Unverified"}) | back_taxes_owed=${formatCurrency(p.back_taxes)} | discount_basis=${p.asking_price ? "asking price" : p.back_taxes ? "amount owed; not a confirmed purchase price" : "unverified"} | assessed=${formatCurrency(score.assessedValue)} | est_equity=${formatCurrency(equity.estimatedEquity)} | discount=${score.label} | other_liens=${p.other_liens_note ?? countyRules.liensRegistry.flag} (${countyRules.liensRegistry.url})${contactPart} | remaining_steps=${prime.remainingSteps.join("; ")} | source=${p.source_name ?? "Manual"} | url=${p.source_url ?? "none"} | retrieved_at=${p.retrieved_at ?? "none"}`;
             })
             .join("\n")}`
         : `No qualifying Prime Estates found (checked DRLBA listings, DeKalb County GIS County-Owned Property, and DeKalb Delinquent Tax & Tax-Sale records; ${excludedCount} raw county records did not meet the post-auction leftover + redemption-set criteria).`,

@@ -7,11 +7,6 @@ export type Json =
   | Json[]
 
 export type Database = {
-  // Allows to automatically instantiate createClient with right options
-  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
-  __InternalSupabase: {
-    PostgrestVersion: "17.1"
-  }
   public: {
     Tables: {
       chat_messages: {
@@ -19,17 +14,16 @@ export type Database = {
           content: string
           created_at: string
           id: string
-          metadata: NonNullable<Json>
+          metadata: Json
           role: string
           session_id: string
           user_id: string
         }
-        ComputedFields: never
         Insert: {
           content: string
           created_at?: string
           id?: string
-          metadata?: NonNullable<Json>
+          metadata?: Json
           role: string
           session_id: string
           user_id: string
@@ -38,7 +32,7 @@ export type Database = {
           content?: string
           created_at?: string
           id?: string
-          metadata?: NonNullable<Json>
+          metadata?: Json
           role?: string
           session_id?: string
           user_id?: string
@@ -62,7 +56,6 @@ export type Database = {
           updated_at: string
           user_id: string
         }
-        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -81,26 +74,150 @@ export type Database = {
         }
         Relationships: []
       }
+      county_offering_fees: {
+        Row: {
+          amount: number
+          county_key: string
+          description: string
+          id: string
+          offering_id: string
+          source_fee_key: string
+          source_url: string
+          user_id: string
+        }
+        Insert: {
+          amount: number
+          county_key: string
+          description: string
+          id?: string
+          offering_id: string
+          source_fee_key: string
+          source_url: string
+          user_id: string
+        }
+        Update: {
+          amount?: number
+          county_key?: string
+          description?: string
+          id?: string
+          offering_id?: string
+          source_fee_key?: string
+          source_url?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "county_offering_fees_user_id_county_key_offering_id_fkey"
+            columns: ["user_id", "county_key", "offering_id"]
+            isOneToOne: false
+            referencedRelation: "county_offerings"
+            referencedColumns: ["user_id", "county_key", "id"]
+          },
+        ]
+      }
+      county_offering_parcels: {
+        Row: {
+          county_key: string
+          evidence_description: string
+          evidence_url: string
+          offering_id: string
+          property_id: string
+          user_id: string
+        }
+        Insert: {
+          county_key: string
+          evidence_description: string
+          evidence_url: string
+          offering_id: string
+          property_id: string
+          user_id: string
+        }
+        Update: {
+          county_key?: string
+          evidence_description?: string
+          evidence_url?: string
+          offering_id?: string
+          property_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "county_offering_parcels_user_id_county_key_offering_id_fkey"
+            columns: ["user_id", "county_key", "offering_id"]
+            isOneToOne: false
+            referencedRelation: "county_offerings"
+            referencedColumns: ["user_id", "county_key", "id"]
+          },
+          {
+            foreignKeyName: "county_offering_parcels_user_id_county_key_property_id_fkey"
+            columns: ["user_id", "county_key", "property_id"]
+            isOneToOne: false
+            referencedRelation: "properties"
+            referencedColumns: ["user_id", "county_key", "id"]
+          },
+        ]
+      }
+      county_offerings: {
+        Row: {
+          asking_price: number | null
+          asking_price_source_url: string | null
+          county: string
+          county_key: string | null
+          county_offering_id: string | null
+          created_at: string
+          evidence_description: string
+          evidence_url: string
+          id: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          asking_price?: number | null
+          asking_price_source_url?: string | null
+          county: string
+          county_key?: string | null
+          county_offering_id?: string | null
+          created_at?: string
+          evidence_description: string
+          evidence_url: string
+          id?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          asking_price?: number | null
+          asking_price_source_url?: string | null
+          county?: string
+          county_key?: string | null
+          county_offering_id?: string | null
+          created_at?: string
+          evidence_description?: string
+          evidence_url?: string
+          id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       county_sync_runs: {
         Row: {
           completed_at: string | null
           error_message: string | null
           id: string
           imported_count: number
-          sources_summary: NonNullable<Json>
+          sources_summary: Json
           started_at: string
           status: string
           trigger_type: string
           updated_count: number
           user_id: string
         }
-        ComputedFields: never
         Insert: {
           completed_at?: string | null
           error_message?: string | null
           id?: string
           imported_count?: number
-          sources_summary?: NonNullable<Json>
+          sources_summary?: Json
           started_at?: string
           status?: string
           trigger_type?: string
@@ -112,7 +229,7 @@ export type Database = {
           error_message?: string | null
           id?: string
           imported_count?: number
-          sources_summary?: NonNullable<Json>
+          sources_summary?: Json
           started_at?: string
           status?: string
           trigger_type?: string
@@ -132,7 +249,6 @@ export type Database = {
           status: string
           user_id: string
         }
-        ComputedFields: never
         Insert: {
           category: string
           created_at?: string
@@ -163,6 +279,183 @@ export type Database = {
           },
         ]
       }
+      parcel_market_estimates: {
+        Row: {
+          amount: number
+          county_key: string
+          estimated_at: string
+          id: string
+          property_id: string
+          source_url: string
+          user_id: string
+        }
+        Insert: {
+          amount: number
+          county_key: string
+          estimated_at: string
+          id?: string
+          property_id: string
+          source_url: string
+          user_id: string
+        }
+        Update: {
+          amount?: number
+          county_key?: string
+          estimated_at?: string
+          id?: string
+          property_id?: string
+          source_url?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "parcel_market_estimates_user_id_county_key_property_id_fkey"
+            columns: ["user_id", "county_key", "property_id"]
+            isOneToOne: false
+            referencedRelation: "properties"
+            referencedColumns: ["user_id", "county_key", "id"]
+          },
+        ]
+      }
+      parcel_match_reviews: {
+        Row: {
+          candidate_property_id: string | null
+          county_key: string
+          created_at: string
+          evidence_description: string
+          evidence_url: string | null
+          id: string
+          property_id: string
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          candidate_property_id?: string | null
+          county_key: string
+          created_at?: string
+          evidence_description: string
+          evidence_url?: string | null
+          id?: string
+          property_id: string
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          candidate_property_id?: string | null
+          county_key?: string
+          created_at?: string
+          evidence_description?: string
+          evidence_url?: string | null
+          id?: string
+          property_id?: string
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "parcel_match_reviews_user_id_county_key_candidate_property_fkey"
+            columns: ["user_id", "county_key", "candidate_property_id"]
+            isOneToOne: false
+            referencedRelation: "properties"
+            referencedColumns: ["user_id", "county_key", "id"]
+          },
+          {
+            foreignKeyName: "parcel_match_reviews_user_id_county_key_property_id_fkey"
+            columns: ["user_id", "county_key", "property_id"]
+            isOneToOne: false
+            referencedRelation: "properties"
+            referencedColumns: ["user_id", "county_key", "id"]
+          },
+        ]
+      }
+      parcel_recorded_fees: {
+        Row: {
+          amount: number
+          county_key: string
+          description: string
+          id: string
+          property_id: string
+          source_fee_key: string
+          source_url: string
+          user_id: string
+        }
+        Insert: {
+          amount: number
+          county_key: string
+          description: string
+          id?: string
+          property_id: string
+          source_fee_key: string
+          source_url: string
+          user_id: string
+        }
+        Update: {
+          amount?: number
+          county_key?: string
+          description?: string
+          id?: string
+          property_id?: string
+          source_fee_key?: string
+          source_url?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "parcel_recorded_fees_user_id_county_key_property_id_fkey"
+            columns: ["user_id", "county_key", "property_id"]
+            isOneToOne: false
+            referencedRelation: "properties"
+            referencedColumns: ["user_id", "county_key", "id"]
+          },
+        ]
+      }
+      parcel_source_events: {
+        Row: {
+          county_key: string
+          id: string
+          property_id: string
+          recorded_at: string
+          retrieved_at: string | null
+          snapshot: Json
+          source_name: string | null
+          source_url: string | null
+          user_id: string
+        }
+        Insert: {
+          county_key: string
+          id?: string
+          property_id: string
+          recorded_at?: string
+          retrieved_at?: string | null
+          snapshot: Json
+          source_name?: string | null
+          source_url?: string | null
+          user_id: string
+        }
+        Update: {
+          county_key?: string
+          id?: string
+          property_id?: string
+          recorded_at?: string
+          retrieved_at?: string | null
+          snapshot?: Json
+          source_name?: string | null
+          source_url?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "parcel_source_events_property_fk"
+            columns: ["user_id", "county_key", "property_id"]
+            isOneToOne: false
+            referencedRelation: "properties"
+            referencedColumns: ["user_id", "county_key", "id"]
+          },
+        ]
+      }
       properties: {
         Row: {
           acquisition_mode: string
@@ -174,6 +467,7 @@ export type Database = {
           city: string
           closing_costs: number | null
           county: string
+          county_key: string | null
           created_at: string
           estimated_rehab: number | null
           geocoded_at: string | null
@@ -186,6 +480,7 @@ export type Database = {
           notes: string | null
           other_liens_note: string | null
           parcel_id: string
+          parcel_key: string | null
           price_retrieved_at: string | null
           price_source: string | null
           price_source_url: string | null
@@ -209,7 +504,6 @@ export type Database = {
           verification_status: string
           zip: string | null
         }
-        ComputedFields: never
         Insert: {
           acquisition_mode?: string
           additional_tax_liens?: number | null
@@ -220,6 +514,7 @@ export type Database = {
           city?: string
           closing_costs?: number | null
           county?: string
+          county_key?: string | null
           created_at?: string
           estimated_rehab?: number | null
           geocoded_at?: string | null
@@ -232,6 +527,7 @@ export type Database = {
           notes?: string | null
           other_liens_note?: string | null
           parcel_id: string
+          parcel_key?: string | null
           price_retrieved_at?: string | null
           price_source?: string | null
           price_source_url?: string | null
@@ -265,6 +561,7 @@ export type Database = {
           city?: string
           closing_costs?: number | null
           county?: string
+          county_key?: string | null
           created_at?: string
           estimated_rehab?: number | null
           geocoded_at?: string | null
@@ -277,6 +574,7 @@ export type Database = {
           notes?: string | null
           other_liens_note?: string | null
           parcel_id?: string
+          parcel_key?: string | null
           price_retrieved_at?: string | null
           price_source?: string | null
           price_source_url?: string | null
@@ -317,7 +615,6 @@ export type Database = {
           source_url: string | null
           user_id: string
         }
-        ComputedFields: never
         Insert: {
           created_at?: string
           doc_type?: string
@@ -494,3 +791,4 @@ export const Constants = {
     Enums: {},
   },
 } as const
+

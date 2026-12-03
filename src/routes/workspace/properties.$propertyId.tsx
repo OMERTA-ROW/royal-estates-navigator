@@ -349,10 +349,14 @@ function PropertyDetailPage() {
                 </div>
                 <div>
                   <span className="text-[11px] text-muted-foreground">
-                    Sale Price ({PRICE_STATUS_LABELS[priceStatus]})
+                    Asking Price (
+                    {property.asking_price ? PRICE_STATUS_LABELS[priceStatus] : "Unverified"})
                   </span>
                   <p className="font-mono font-medium text-crown">
-                    {formatCurrency(property.asking_price ?? property.back_taxes)}
+                    {formatCurrency(property.asking_price)}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Back taxes owed: {formatCurrency(property.back_taxes)}
                   </p>
                 </div>
                 <div>
@@ -366,9 +370,14 @@ function PropertyDetailPage() {
                       }).label
                     }
                   </p>
+                  {!property.asking_price && property.back_taxes ? (
+                    <p className="text-[11px] text-muted-foreground">
+                      Based on amount owed, not a confirmed purchase price.
+                    </p>
+                  ) : null}
                 </div>
               </div>
-              {priceStatus === "unverified" && priceContact && (
+              {!property.asking_price && priceContact && (
                 <div className="mt-3 rounded-lg border border-crown/30 bg-background/60 p-3 text-xs">
                   <p className="font-medium text-foreground">
                     Price not published online — contact {priceContact.office}
@@ -447,7 +456,7 @@ function PropertyDetailPage() {
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
-                      Estimated all-in cost to get the deed ({allInEstimate.confidence})
+                      Estimated all-in cost to get the deed ({allInEstimate.confidence}; incomplete)
                     </p>
                     <p className="mt-1 font-mono text-2xl font-semibold text-crown">
                       {formatCurrency(allInEstimate.estimatedAllIn)}

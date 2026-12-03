@@ -477,13 +477,19 @@ function PrimeIndexPage() {
                     </span>
                   </div>
                   <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-muted-foreground">
+                    <span>Asking price: {formatCurrency(p.asking_price)}</span>
+                    <span>Back taxes owed: {formatCurrency(p.back_taxes)}</span>
                     <span>
                       All-in to deed: {formatCurrency(allIn.estimatedAllIn)}{" "}
                       <span className="rounded border border-border px-1.5 py-0.5 font-sans text-[10px] text-foreground">
-                        {allIn.confidence} • {PRICE_STATUS_LABELS[priceStatus]}
+                        {allIn.confidence} • incomplete: unconfirmed costs •{" "}
+                        {PRICE_STATUS_LABELS[priceStatus]}
                       </span>
                     </span>
                     <span>Assessed: {formatCurrency(discount.assessedValue)}</span>
+                    {!p.asking_price && p.back_taxes ? (
+                      <span>Discount uses amount owed, not a confirmed purchase price</span>
+                    ) : null}
                   </div>
                   <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
                     <span>Redemption: {rStatusLabel}</span>
