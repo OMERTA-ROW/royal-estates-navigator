@@ -7,7 +7,6 @@ import {
   computeNextRequestDate,
   draftOpenRecordsRequest,
   parseCountyReplyCsv,
-  shouldPromoteWatchlistItem,
   type AutopilotCadence,
 } from "@/lib/autopilot";
 import {
@@ -16,6 +15,8 @@ import {
   sendGmailMessage,
 } from "@/lib/gmail-gateway.server";
 import { getDaysUntilDeadline, normalizeParcelId } from "@/lib/dekalb";
+import { evaluatePromotion } from "@/lib/prime-promotion";
+import { loadPromotionState } from "@/lib/prime-promotion.server";
 
 type DbClient = SupabaseClient<Database>;
 
@@ -440,13 +441,16 @@ export async function recheckWatchlistForUser(supabase: DbClient, userId: string
     .eq("status", "watching");
 
   const propByNorm = new Map((allProps ?? []).map((p) => [p.normalized_parcel_id, p]));
+  const promotion = await loadPromotionState(supabase, userId);
   let promotedCount = 0;
 
   for (const item of watching ?? []) {
     const matched = propByNorm.get(item.normalized_parcel_id) ?? null;
-    const decision = shouldPromoteWatchlistItem(item, matched, now);
+    const decision = matched
+      ? evaluatePromotion(matched, promotion.criteria, promotion.evidence, now)
+      : null;
 
-    if (!decision.promote) {
+    if (!decision?.qualifies) {
       await supabase
         .from("property_watchlist")
         .update({ last_checked_at: nowIso, updated_at: nowIso })
@@ -489,7 +493,7 @@ export async function recheckWatchlistForUser(supabase: DbClient, userId: string
         promoted_property_id: propertyId,
         promoted_at: nowIso,
         last_checked_at: nowIso,
-        notes: decision.reason,
+        notes: "Current county evidence and saved owner criteria confirmed.",
         updated_at: nowIso,
       })
       .eq("id", item.id);
@@ -499,7 +503,7 @@ export async function recheckWatchlistForUser(supabase: DbClient, userId: string
       userId,
       item.county_key,
       "watchlist_promoted",
-      `Promoted ${item.address} (${item.parcel_id}) from Coming Up Watchlist into Prime Estates: ${decision.reason}`,
+      `Promoted ${item.address} (${item.parcel_id}) from Coming Up Watchlist into Prime Estates: current county evidence and saved owner criteria confirmed.`,
       { watchlistId: item.id, propertyId },
     );
     promotedCount += 1;

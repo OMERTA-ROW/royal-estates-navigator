@@ -50,7 +50,7 @@ describe("County Records Autopilot domain rules", () => {
     expect(rows[0]!.backTaxes).toBe(4200);
 
     const now = new Date("2026-12-03T00:00:00Z");
-    expect(classifyIngestedRecord(rows[0]!, now).destination).toBe("prime_estate");
+    expect(classifyIngestedRecord(rows[0]!, now).destination).toBe("needs_review");
     expect(classifyIngestedRecord(rows[1]!, now).destination).toBe("watchlist");
     expect(classifyIngestedRecord(rows[2]!, now).destination).toBe("watchlist");
     expect(classifyIngestedRecord(rows[3]!, now).destination).toBe("needs_review");
@@ -64,7 +64,7 @@ describe("County Records Autopilot domain rules", () => {
       null,
       now,
     );
-    expect(enteringWindow.promote).toBe(true);
+    expect(enteringWindow.promote).toBe(false);
 
     const stillFar = shouldPromoteWatchlistItem(
       { watch_reason: "redemption_12_24m", redemption_deadline: "2028-06-01" },
@@ -76,6 +76,15 @@ describe("County Records Autopilot domain rules", () => {
     const landedPostAuction = shouldPromoteWatchlistItem(
       { watch_reason: "scheduled_auction", redemption_deadline: null },
       {
+        id: "parcel",
+        user_id: "owner",
+        county: "DeKalb",
+        city: "Decatur",
+        parcel_id: "15-123",
+        asking_price: null,
+        closing_costs: null,
+        back_taxes: null,
+        additional_tax_liens: null,
         is_post_auction_leftover: true,
         scheduled_for_auction: false,
         redemption_status: "over",
@@ -83,6 +92,6 @@ describe("County Records Autopilot domain rules", () => {
       },
       now,
     );
-    expect(landedPostAuction.promote).toBe(true);
+    expect(landedPostAuction.promote).toBe(false);
   });
 });

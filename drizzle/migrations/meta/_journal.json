@@ -43,6 +43,13 @@
       "when": 1796262359766,
       "tag": "0005_create_county_records_autopilot_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796264279675,
+      "tag": "0006_add_prime_county_evidence_and_owner_criteria",
+      "breakpoints": true
     }
   ]
 }

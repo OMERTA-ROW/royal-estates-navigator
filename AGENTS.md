@@ -28,3 +28,7 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Promotion boundaries
+- Use the shared prime-promotion evaluator for index, assistant and watchlist eligibility; dated owner-scoped evidence and saved criteria must gate every promotion.
+- Append county evidence instead of overwriting it; latest observations can withdraw eligibility without deleting parcels, source history or documents.

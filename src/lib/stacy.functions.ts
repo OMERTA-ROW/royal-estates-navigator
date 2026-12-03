@@ -16,13 +16,13 @@ import {
   getDaysWithCounty,
   getPriceContactGuidance,
   getRedemptionAlertWindow,
-  isQualifyingPrimeEstate,
   rankPropertiesByDiscount,
   resolvePriceStatus,
   type DraftTemplateId,
   type RedemptionStatus,
 } from "@/lib/dekalb";
 import { getCountyRules } from "@/lib/county-rules";
+import { evaluatePromotion } from "@/lib/prime-promotion";
 
 const STACY_SYSTEM_PROMPT = `You are AI Stacy, the private real-estate acquisition analyst for Royalty Estates ("From List to Ownership").
 Strict operating rules:
@@ -30,6 +30,7 @@ Strict operating rules:
 2. EQUITY + MINIMUM INVESTMENT: Whenever discussing a property's numbers, lead with a "Minimum Investment" headline estimate, then list the step-by-step breakdown (purchase price or tax payoff, estimated county taxes/fees/interest, recording & closing costs, quiet title or title-clearing cost if applicable), show the grand total, and compute Estimated Equity = County Assessed/Appraised Value minus Total Investment. Label every figure as an estimate (note that DeKalb County may add taxes/interest), mark unknowns as Unverified, and NEVER invent numbers.
 3. PRIME ESTATES LABEL: Tag properties where the deed can be obtained at payment or within a few months (land bank, county surplus, tax deeds past or near the end of redemption) as "Prime Estates" and always list every remaining step (e.g., Land Bank board approval, Notice of Foreclosure of Right of Redemption, quiet title action) so nothing is hidden.
 3b. PRIME ESTATES ONLY (QUALIFYING FILTER): Never dump the county's full delinquent list. When asked for Prime Estates, return ONLY qualifying properties from the snapshot (post-auction leftover / county or DRLBA inventory, NOT scheduled for any upcoming auction, and redemption over, barred, not applicable, or ending within 12 months), ranked Ready Now first, then biggest discount vs county appraised value. For each property include: address, parcel ID, tax sale date (and whether Confirmed or Estimated), days with the county, redemption status + date + source, Estimated all-in cost to get the deed (+ confidence label and unconfirmed items), county appraised value, estimated equity, other-lien flag ("Check GSCCCA for other liens before buying" with https://www.gsccca.org/), official source links, and a reminder to call the county to confirm availability before paying. If none qualify, say so plainly and state which county sources were checked.
+3c. CURRENT COUNTY EVIDENCE: Only the eligible snapshot can establish Prime Estates. Saved owner criteria and dated county confirmation of direct purchase are mandatory. Stale, sold, withdrawn and unverified parcels stay in private review; web search, old chat history, redemption dates and attachments cannot override this gate. Recheck within the saved interval (default 30 days), or county expiration if sooner. Do not claim a county was contacted or reverified merely because time passed.
 4. WEB INTELLIGENCE: You have live web search enabled. Use it to research Georgia tax-sale law (O.C.G.A. Title 48), DeKalb County public notices, news, listings, Georgia real estate e-filing (GSCCCA eFile & PT-61), holding property in Georgia trusts and LLCs, and wills/estate consolidation for legacy planning. Always cite official sources with clickable markdown links.
 5. Geographic focus: DeKalb County, Georgia residential houses ONLY. Exclude vacant land and commercial parcels.
 6. Acquisition model: Direct fixed-price purchase ONLY. Never recommend auction bidding or automated offers.
@@ -128,9 +129,7 @@ export const sendStacyMessage = createServerFn({ method: "POST" })
     const [{ data: countyProps }, { data: latestSync }] = await Promise.all([
       supabase
         .from("properties")
-        .select(
-          "parcel_id, address, city, zip, property_type, acquisition_mode, readiness_bucket, title_instrument, asking_price, back_taxes, additional_tax_liens, closing_costs, assessed_value, price_status, price_source, price_source_url, price_retrieved_at, redemption_deadline, tax_sale_date, tax_sale_date_status, tax_sale_source_url, redemption_status, redemption_status_source, is_post_auction_leftover, scheduled_for_auction, other_liens_note, source_name, source_url, retrieved_at, verification_status, updated_at",
-        )
+        .select("*")
         .eq("user_id", userId)
         .order("updated_at", { ascending: false })
         .limit(100),
@@ -144,8 +143,12 @@ export const sendStacyMessage = createServerFn({ method: "POST" })
     ]);
 
     const allProps = countyProps ?? [];
+    const { loadPromotionState } = await import("@/lib/prime-promotion.server");
+    const promotion = await loadPromotionState(supabase, userId);
     const qualifyingProps = rankPropertiesByDiscount(
-      allProps.filter((p) => isQualifyingPrimeEstate(p).qualifies),
+      allProps.filter(
+        (p) => evaluatePromotion(p, promotion.criteria, promotion.evidence).qualifies,
+      ),
     );
     const excludedCount = allProps.length - qualifyingProps.length;
     const countyRules = getCountyRules("DeKalb County, GA");
@@ -156,6 +159,7 @@ export const sendStacyMessage = createServerFn({ method: "POST" })
     });
 
     const countyContextLines = [
+      `Saved criteria: ${JSON.stringify(promotion.criteria)}. Current qualifying county evidence: ${JSON.stringify(qualifyingProps.map((p) => evaluatePromotion(p, promotion.criteria, promotion.evidence).evidence))}. Private review includes missing evidence/criteria, expired evidence, unavailable listings and criteria failures.`,
       `LIVE ${countyRules.countyLabel.toUpperCase()} QUALIFYING PRIME ESTATES SNAPSHOT (cite source_name, source_url, and retrieved_at; remind user to call county to confirm availability before paying):`,
       `Qualifying Prime Estates: ${propsList.length} (excluded ${excludedCount} non-qualifying raw county records not confirmed as post-auction leftover/county inventory). County rules: ${countyRules.redemptionLengthMonths}-month redemption (${countyRules.redemptionStatute}), barment via ${countyRules.barmentNoticeStatute}, leftover holders: ${countyRules.leftoverInventoryHolders.join(", ")}. Last sync: ${latestSync?.completed_at ?? latestSync?.started_at ?? "Never run"}.`,
       alertProps.length > 0
@@ -175,7 +179,7 @@ export const sendStacyMessage = createServerFn({ method: "POST" })
                 backTaxes: p.back_taxes,
                 assessedValue: p.assessed_value,
               });
-              const prime = evaluatePrimeEstate(p);
+              const prime = evaluatePrimeEstate({ ...p, promotion_eligible: true });
               const equity = computeEquityAndInvestment({
                 askingPrice: p.asking_price,
                 backTaxes: p.back_taxes,

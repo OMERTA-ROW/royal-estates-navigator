@@ -41,6 +41,8 @@ import { getPropertyStreetView } from "@/lib/dekalb-geo.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
+import { getPromotionState } from "@/lib/prime-promotion.functions";
+import { evaluatePromotion } from "@/lib/prime-promotion";
 
 export const Route = createFileRoute("/workspace/properties/$propertyId")({
   head: () => ({
@@ -69,6 +71,13 @@ function PropertyDetailPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const fetchStreetView = useServerFn(getPropertyStreetView);
+  const fetchPromotion = useServerFn(getPromotionState);
+  const { data: promotion } = useQuery({
+    queryKey: ["prime-promotion", user?.id],
+    enabled: !!user?.id,
+    queryFn: () => fetchPromotion(),
+    refetchInterval: 30_000,
+  });
 
   const { data: property, isLoading } = useQuery({
     queryKey: ["property", propertyId],
@@ -123,7 +132,13 @@ function PropertyDetailPage() {
     closingCosts: effectiveClosing,
   });
 
-  const primeStatus = property ? evaluatePrimeEstate(property) : null;
+  const decision =
+    property && promotion
+      ? evaluatePromotion(property, promotion.criteria, promotion.evidence)
+      : null;
+  const primeStatus = property
+    ? evaluatePrimeEstate({ ...property, promotion_eligible: decision?.qualifies === true })
+    : null;
   const priceStatus = property
     ? resolvePriceStatus({
         priceStatus: property.price_status,
@@ -333,6 +348,12 @@ function PropertyDetailPage() {
                       : "Remaining Steps"}
                   </p>
                   <p className="mt-0.5 text-[11px] text-muted-foreground">{primeStatus.reason}</p>
+                  {decision && (
+                    <p className="mt-1 text-muted-foreground">
+                      {decision.reasons.join(" ")}{" "}
+                      {decision.recheckAt ? `County recheck due: ${decision.recheckAt}` : ""}
+                    </p>
+                  )}
                   <ul className="mt-2 list-disc space-y-1 pl-4 text-[11px] text-muted-foreground">
                     {primeStatus.remainingSteps.map((step) => (
                       <li key={step}>{step}</li>

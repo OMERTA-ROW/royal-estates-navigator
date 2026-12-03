@@ -1,4 +1,4 @@
-import { Suspense, lazy, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { ClientOnly, createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -35,7 +35,6 @@ import {
   getDaysWithCounty,
   getRedemptionAlertWindow,
   haversineMiles,
-  isQualifyingPrimeEstate,
   rankPropertiesByDiscount,
   resolvePriceStatus,
   type ReadinessBucket,
@@ -46,6 +45,9 @@ import { getLatestCountySync, refreshCountyData } from "@/lib/dekalb-sync.functi
 import { geocodeMissingProperties } from "@/lib/dekalb-geo.functions";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
+import { getPromotionState } from "@/lib/prime-promotion.functions";
+import { evaluatePromotion } from "@/lib/prime-promotion";
+import { PrimePromotionControls } from "@/components/PrimePromotionControls";
 
 const PropertyMap = lazy(() => import("@/components/PropertyMap"));
 
@@ -79,10 +81,22 @@ function PrimeIndexPage() {
   const [geocoding, setGeocoding] = useState(false);
   const [showMap, setShowMap] = useState(true);
   const [showAllCountyRecords, setShowAllCountyRecords] = useState(false);
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
   const runRefresh = useServerFn(refreshCountyData);
   const fetchLatestSync = useServerFn(getLatestCountySync);
   const runGeocode = useServerFn(geocodeMissingProperties);
+  const fetchPromotionState = useServerFn(getPromotionState);
+  const { data: promotionState } = useQuery({
+    queryKey: ["prime-promotion", user?.id],
+    enabled: !!user?.id,
+    queryFn: () => fetchPromotionState(),
+    refetchInterval: 60_000,
+  });
 
   const { data: properties = [], isLoading } = useQuery({
     queryKey: ["properties", user?.id],
@@ -169,7 +183,11 @@ function PrimeIndexPage() {
     await queryClient.invalidateQueries({ queryKey: ["properties"] });
   }
 
-  const qualifyingOnly = properties.filter((p) => isQualifyingPrimeEstate(p).qualifies);
+  const qualifyingOnly = properties.filter(
+    (p) =>
+      promotionState &&
+      evaluatePromotion(p, promotionState.criteria, promotionState.evidence, now).qualifies,
+  );
   const visiblePool = showAllCountyRecords ? properties : qualifyingOnly;
   const ranked = rankPropertiesByDiscount(visiblePool);
   const filtered = bucket === "all" ? ranked : ranked.filter((p) => p.readiness_bucket === bucket);
@@ -336,6 +354,13 @@ function PrimeIndexPage() {
           </section>
         )}
 
+        {user && promotionState && (
+          <PrimePromotionControls
+            key={`${user.id}-${promotionState.criteria?.updated_at ?? "new"}`}
+            state={promotionState}
+            parcels={properties}
+          />
+        )}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap gap-2">
             <button
@@ -426,7 +451,10 @@ function PrimeIndexPage() {
                 REDEMPTION_STATUS_LABELS[
                   (p.redemption_status as RedemptionStatus) ?? "unverified"
                 ] ?? p.redemption_status;
-              const primeStatus = evaluatePrimeEstate(p);
+              const primeStatus = evaluatePrimeEstate({
+                ...p,
+                promotion_eligible: qualifyingOnly.some((eligible) => eligible.id === p.id),
+              });
               const dirs = buildDirectionsUrls({
                 address: p.address,
                 city: p.city,

@@ -5,6 +5,12 @@ import {
   isQualifyingPrimeEstate,
   normalizeParcelId,
 } from "@/lib/dekalb";
+import {
+  evaluatePromotion,
+  type CountyEvidence,
+  type PrimeCriteria,
+  type PromotionParcel,
+} from "@/lib/prime-promotion";
 
 export const STACY_MAILBOX_EMAIL = "royalestates28th@gmail.com";
 export const GMAIL_CONNECT_URL =
@@ -240,7 +246,11 @@ export function classifyIngestedRecord(
   );
 
   if (primeCheck.qualifies) {
-    return { destination: "prime_estate", reason: "Meets Prime Estates rules." };
+    return {
+      destination: "needs_review",
+      reason:
+        "Dated county direct-purchase evidence and saved owner criteria required before promotion.",
+    };
   }
 
   return {
@@ -250,44 +260,22 @@ export function classifyIngestedRecord(
 }
 
 export function shouldPromoteWatchlistItem(
-  item: {
+  _item: {
     watch_reason: string;
     redemption_deadline: string | null;
   },
-  matchedProperty?: {
-    is_post_auction_leftover: boolean;
-    scheduled_for_auction: boolean;
-    redemption_status: string;
-    redemption_deadline: string | null;
-  } | null,
+  matchedProperty?: PromotionParcel | null,
   now: Date = new Date(),
+  criteria: PrimeCriteria | null = null,
+  evidence: CountyEvidence[] = [],
 ): { promote: boolean; reason: string } {
-  const effectiveDeadline = matchedProperty?.redemption_deadline ?? item.redemption_deadline;
-  const daysLeft = getDaysUntilDeadline(effectiveDeadline, now);
-
-  if (
-    matchedProperty &&
-    matchedProperty.is_post_auction_leftover &&
-    !matchedProperty.scheduled_for_auction
-  ) {
-    const check = isQualifyingPrimeEstate(matchedProperty, now);
-    if (check.qualifies) {
-      return {
-        promote: true,
-        reason: "Passed through auction and landed with the county / qualifying inventory.",
-      };
-    }
-  }
-
-  if (item.watch_reason === "redemption_12_24m" && daysLeft !== null && daysLeft <= 365) {
-    return {
-      promote: true,
-      reason:
-        daysLeft <= 0
-          ? "Redemption window has expired — now ready for Prime Estates."
-          : `Redemption window entered the 12-month range (${daysLeft} days remaining).`,
-    };
-  }
-
-  return { promote: false, reason: "Still in Coming Up watchlist." };
+  if (!matchedProperty)
+    return { promote: false, reason: "No parcel with current county evidence." };
+  const decision = evaluatePromotion(matchedProperty, criteria, evidence, now);
+  return {
+    promote: decision.qualifies,
+    reason: decision.qualifies
+      ? "Current county evidence and saved criteria confirmed."
+      : decision.reasons.join(" "),
+  };
 }

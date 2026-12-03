@@ -796,14 +796,14 @@ export function evaluatePrimeEstate(input: {
   title_instrument: string;
   acquisition_mode: string;
   redemption_deadline?: string | null;
+  promotion_eligible?: boolean;
 }): PrimeEstateStatus {
   const mode = input.acquisition_mode.toLowerCase();
   const isLandBank = mode.includes("land bank");
   const isCountySurplus = mode.includes("county surplus");
   const isTaxDeed = mode.includes("tax-deed") || mode.includes("tax deed");
 
-  const isPrimeEstate =
-    input.readiness_bucket === "ready_now" || input.readiness_bucket === "1_90_days";
+  const isPrimeEstate = input.promotion_eligible === true;
 
   const remainingSteps: string[] = [];
 
@@ -846,7 +846,7 @@ export function evaluatePrimeEstate(input: {
     ? input.readiness_bucket === "ready_now"
       ? "Deed obtainable at payment or immediate closing path"
       : "Deed obtainable within ~1–90 days after listed steps"
-    : "Longer runway or unverified lead — not yet a Prime Estate";
+    : "Private review — current county evidence and saved criteria required";
 
   return { isPrimeEstate, reason, remainingSteps };
 }

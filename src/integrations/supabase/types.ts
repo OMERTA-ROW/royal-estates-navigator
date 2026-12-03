@@ -294,6 +294,91 @@ export type Database = {
           },
         ]
       }
+      prime_county_evidence: {
+        Row: {
+          county: string
+          direct_purchase_status: string
+          expires_at: string | null
+          id: string
+          parcel_id: string
+          property_id: string
+          recorded_at: string
+          road_access_source_url: string | null
+          source_name: string
+          source_url: string
+          user_id: string
+          verified_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          county: string
+          direct_purchase_status: string
+          expires_at?: string | null
+          id?: string
+          parcel_id: string
+          property_id: string
+          recorded_at?: string
+          road_access_source_url?: string | null
+          source_name: string
+          source_url: string
+          user_id: string
+          verified_at: string
+        }
+        Update: {
+          county?: string
+          direct_purchase_status?: string
+          expires_at?: string | null
+          id?: string
+          parcel_id?: string
+          property_id?: string
+          recorded_at?: string
+          road_access_source_url?: string | null
+          source_name?: string
+          source_url?: string
+          user_id?: string
+          verified_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "prime_county_evidence_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "properties"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      prime_owner_criteria: {
+        Row: {
+          configured: boolean
+          eligible_areas: string[]
+          max_total_cost: number | null
+          recheck_days: number
+          require_road_access: boolean
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          configured?: boolean
+          eligible_areas?: string[]
+          max_total_cost?: number | null
+          recheck_days?: number
+          require_road_access?: boolean
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          configured?: boolean
+          eligible_areas?: string[]
+          max_total_cost?: number | null
+          recheck_days?: number
+          require_road_access?: boolean
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       properties: {
         Row: {
           acquisition_mode: string
