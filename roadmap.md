@@ -1,5 +1,6 @@
 # Prime Estates promotion
-- [ ] Store owner criteria and append-only dated county evidence.
-- [ ] Gate index, Stacy and watchlist promotion on current evidence and saved criteria.
-- [ ] Add criteria/evidence controls without contacting county email.
-- [ ] Test eligible, stale, sold, withdrawn, unverified and budget/access boundaries; verify UI and commit.
+- [x] Store owner criteria and append-only dated county evidence.
+- [x] Gate index, Stacy and watchlist promotion on current evidence and saved criteria.
+- [x] Add criteria/evidence controls without contacting county email.
+- [x] Test eligible, stale, sold, withdrawn, unverified and budget/access boundaries; verify UI.
+- [x] Commit final verification fixes.

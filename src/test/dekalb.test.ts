@@ -210,6 +210,7 @@ describe("DeKalb County domain rules", () => {
       readiness_bucket: "ready_now",
       title_instrument: "deed",
       acquisition_mode: "Land Bank Direct Application (Non-Auction)",
+      promotion_eligible: true,
     });
     expect(landBank.isPrimeEstate).toBe(true);
     expect(landBank.remainingSteps.some((s) => s.includes("board approval"))).toBe(true);
@@ -218,6 +219,7 @@ describe("DeKalb County domain rules", () => {
       readiness_bucket: "1_90_days",
       title_instrument: "redemption",
       acquisition_mode: "Tax-Deed (Redemption Ending ≤90 Days)",
+      promotion_eligible: true,
       redemption_deadline: "2026-12-20",
     });
     expect(taxDeed.isPrimeEstate).toBe(true);

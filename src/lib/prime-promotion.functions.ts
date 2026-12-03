@@ -66,14 +66,12 @@ export const saveCountyEvidence = createServerFn({ method: "POST" })
     const hostname = new URL(data.source_url).hostname.replace(/^www\./, "");
     if (!hosts.some((host) => hostname === host || hostname.endsWith(`.${host}`)))
       throw new Error("Use an official county office or land bank source URL.");
-    const { error } = await context.supabase
-      .from("prime_county_evidence")
-      .insert({
-        ...data,
-        user_id: context.userId,
-        county: parcel.county,
-        parcel_id: parcel.parcel_id,
-      });
+    const { error } = await context.supabase.from("prime_county_evidence").insert({
+      ...data,
+      user_id: context.userId,
+      county: parcel.county,
+      parcel_id: parcel.parcel_id,
+    });
     if (error) throw new Error("Could not save county evidence.");
     return { ok: true };
   });
