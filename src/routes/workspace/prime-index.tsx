@@ -1,4 +1,4 @@
-import { Suspense, lazy, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { ClientOnly, createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -15,6 +15,7 @@ import {
   Search,
 } from "lucide-react";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
+import { CountyPostSalePreview } from "@/components/CountyPostSalePreview";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import {
@@ -42,6 +43,7 @@ import {
   type RedemptionStatus,
 } from "@/lib/dekalb";
 import { getCountyRules } from "@/lib/county-rules";
+import { getTrackedDeadline } from "@/lib/county-post-sale";
 import { getLatestCountySync, refreshCountyData } from "@/lib/dekalb-sync.functions";
 import { geocodeMissingProperties } from "@/lib/dekalb-geo.functions";
 import { Button } from "@/components/ui/button";
@@ -80,9 +82,15 @@ function PrimeIndexPage() {
   const [showMap, setShowMap] = useState(true);
   const [showAllCountyRecords, setShowAllCountyRecords] = useState(false);
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
+  const [now, setNow] = useState(() => new Date());
   const runRefresh = useServerFn(refreshCountyData);
   const fetchLatestSync = useServerFn(getLatestCountySync);
   const runGeocode = useServerFn(geocodeMissingProperties);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const { data: properties = [], isLoading } = useQuery({
     queryKey: ["properties", user?.id],
@@ -169,7 +177,7 @@ function PrimeIndexPage() {
     await queryClient.invalidateQueries({ queryKey: ["properties"] });
   }
 
-  const qualifyingOnly = properties.filter((p) => isQualifyingPrimeEstate(p).qualifies);
+  const qualifyingOnly = properties.filter((p) => isQualifyingPrimeEstate(p, now).qualifies);
   const visiblePool = showAllCountyRecords ? properties : qualifyingOnly;
   const ranked = rankPropertiesByDiscount(visiblePool);
   const filtered = bucket === "all" ? ranked : ranked.filter((p) => p.readiness_bucket === bucket);
@@ -193,6 +201,13 @@ function PrimeIndexPage() {
     }))
     .filter((x) => x.window !== null)
     .sort((a, b) => (a.days ?? 9999) - (b.days ?? 9999));
+  const trackedDeadlines = properties
+    .map((property) => ({ property, days: getTrackedDeadline(property, now) }))
+    .filter(
+      (entry): entry is { property: (typeof properties)[number]; days: number } =>
+        entry.days !== null,
+    )
+    .sort((a, b) => a.days - b.days);
 
   return (
     <WorkspaceShell>
@@ -240,6 +255,35 @@ function PrimeIndexPage() {
             </Link>
           </div>
         </div>
+
+        {user && <CountyPostSalePreview />}
+
+        {user && trackedDeadlines.length > 0 && (
+          <section className="rounded-xl border border-crown/30 bg-card/80 p-4">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+              <Clock className="h-4 w-4 text-crown" /> Qualifying tracked parcels within one year
+            </h2>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Countdown dates are estimates; confirm redemption status with the county.
+            </p>
+            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {trackedDeadlines.map(({ property, days }) => (
+                <Link
+                  key={property.id}
+                  to="/workspace/properties/$propertyId"
+                  params={{ propertyId: property.id }}
+                  className="rounded-lg border border-border/70 bg-background/60 px-3 py-2 text-xs hover:border-crown/50"
+                >
+                  <span className="font-medium text-foreground">{property.address}</span>{" "}
+                  <span className="text-muted-foreground">
+                    · {property.parcel_id} · estimated deadline {property.redemption_deadline} ·{" "}
+                    {days} {days === 1 ? "day" : "days"} remaining
+                  </span>
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
 
         {user && redemptionAlerts.length > 0 && (
           <section className="rounded-xl border border-crown/30 bg-card/80 p-4">
