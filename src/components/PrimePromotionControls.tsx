@@ -9,7 +9,11 @@ import {
   saveCountyEvidence,
   savePrimeCriteria,
 } from "@/lib/prime-promotion.functions";
-import { evaluatePromotion, type PromotionParcel } from "@/lib/prime-promotion";
+import {
+  evaluatePromotion,
+  INITIAL_ELIGIBLE_COUNTIES,
+  type PromotionParcel,
+} from "@/lib/prime-promotion";
 
 type State = Awaited<ReturnType<typeof getPromotionState>>;
 export function PrimePromotionControls({
@@ -20,10 +24,14 @@ export function PrimePromotionControls({
   parcels: (PromotionParcel & { address: string })[];
 }) {
   const criteria = state.criteria;
-  const [areas, setAreas] = useState(criteria?.eligible_areas.join(", ") ?? "");
+  const [areas, setAreas] = useState(
+    (criteria?.eligible_areas.length ? criteria.eligible_areas : INITIAL_ELIGIBLE_COUNTIES).join(
+      "; ",
+    ),
+  );
   const [budget, setBudget] = useState(criteria?.max_total_cost?.toString() ?? "");
   const [road, setRoad] = useState(
-    criteria?.configured ? String(criteria.require_road_access) : "",
+    criteria?.configured ? String(criteria.require_road_access) : "true",
   );
   const [interval, setInterval] = useState(criteria?.recheck_days ?? 30);
   const [parcelId, setParcelId] = useState("");
@@ -58,7 +66,7 @@ export function PrimePromotionControls({
             saveCriteria({
               data: {
                 eligible_areas: areas
-                  .split(",")
+                  .split(";")
                   .map((v) => v.trim())
                   .filter(Boolean),
                 max_total_cost: budget.trim() ? Number(budget) : null,
@@ -70,9 +78,9 @@ export function PrimePromotionControls({
         }}
       >
         <label className="space-y-1 text-xs">
-          Eligible counties or cities
+          Eligible counties
           <Input
-            aria-label="Eligible counties or cities"
+            aria-label="Eligible counties"
             value={areas}
             onChange={(e) => setAreas(e.target.value)}
             required

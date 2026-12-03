@@ -3,6 +3,7 @@ import { isQualifyingPrimeEstate, normalizeParcelId } from "@/lib/dekalb";
 
 export type PrimeCriteria = Database["public"]["Tables"]["prime_owner_criteria"]["Row"];
 export type CountyEvidence = Database["public"]["Tables"]["prime_county_evidence"]["Row"];
+export const INITIAL_ELIGIBLE_COUNTIES = ["DeKalb County Georgia"];
 export type PromotionParcel = Pick<
   Database["public"]["Tables"]["properties"]["Row"],
   | "id"
@@ -43,11 +44,11 @@ export function evaluatePromotion(
   if (!criteria?.configured || criteria.user_id !== parcel.user_id)
     reasons.push("Save owner criteria first.");
   else if (
-    !criteria.eligible_areas.some((area) =>
-      [parcel.county, parcel.city].some((v) => normalizeArea(v) === normalizeArea(area)),
+    !criteria.eligible_areas.some(
+      (county) => normalizeArea(parcel.county) === normalizeArea(county),
     )
   ) {
-    reasons.push("Outside saved eligible areas.");
+    reasons.push("Outside saved eligible counties.");
   }
   if (
     !evidence ||

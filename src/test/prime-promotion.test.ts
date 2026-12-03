@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   evaluatePromotion,
+  INITIAL_ELIGIBLE_COUNTIES,
   type CountyEvidence,
   type PrimeCriteria,
   type PromotionParcel,
@@ -101,10 +102,38 @@ describe("Current county evidence promotion", () => {
       ).qualifies,
     ).toBe(false);
   });
-  it("requires a saved eligible area", () => {
+  it("starts with DeKalb County Georgia only", () => {
+    expect(INITIAL_ELIGIBLE_COUNTIES).toEqual(["DeKalb County Georgia"]);
+  });
+  it("requires a saved eligible county, not a matching city", () => {
     expect(check({}, { ...criteria, eligible_areas: ["Fulton"] }).qualifies).toBe(false);
     expect(check({}, { ...criteria, configured: false }).qualifies).toBe(false);
-    expect(check({}, { ...criteria, eligible_areas: ["Decatur"] }).qualifies).toBe(true);
+    expect(check({}, { ...criteria, eligible_areas: ["Decatur"] }).qualifies).toBe(false);
+  });
+  it("includes eligible parcels throughout DeKalb regardless of city", () => {
+    for (const city of ["Decatur", "Stone Mountain", "Dunwoody", "Lithonia", ""]) {
+      expect(
+        evaluatePromotion(
+          { ...parcel, city },
+          { ...criteria, eligible_areas: INITIAL_ELIGIBLE_COUNTIES },
+          [evidence],
+          now,
+        ).qualifies,
+      ).toBe(true);
+    }
+  });
+  it("allows the owner to add another county later", () => {
+    const fulton = { ...parcel, county: "Fulton County, GA" };
+    const fultonEvidence = { ...evidence, county: "Fulton County, GA" };
+    expect(evaluatePromotion(fulton, criteria, [fultonEvidence], now).qualifies).toBe(false);
+    expect(
+      evaluatePromotion(
+        fulton,
+        { ...criteria, eligible_areas: [...INITIAL_ELIGIBLE_COUNTIES, "Fulton County Georgia"] },
+        [fultonEvidence],
+        now,
+      ).qualifies,
+    ).toBe(true);
   });
   it("requires documented road access only when saved as required", () => {
     expect(check({}, { ...criteria, require_road_access: true }).qualifies).toBe(false);
