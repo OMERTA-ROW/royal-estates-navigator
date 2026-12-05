@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { getCountyRules } from "@/lib/county-rules";
+import { getCountyRules, resolveCountyKey } from "@/lib/county-rules";
 
 export const getPromotionState = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -21,6 +21,11 @@ export const savePrimeCriteria = createServerFn({ method: "POST" })
     }),
   )
   .handler(async ({ context, data }) => {
+    for (const area of data.eligible_areas) {
+      if (!resolveCountyKey(area)) {
+        throw new Error(`Unsupported or unknown county: "${area}".`);
+      }
+    }
     const { error } = await context.supabase.from("prime_owner_criteria").upsert({
       ...data,
       user_id: context.userId,

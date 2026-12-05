@@ -10,6 +10,8 @@ export const Route = createFileRoute("/api/public/daily-county-refresh")({
 
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const { syncDeKalbCountyDataForUser } = await import("@/lib/dekalb-importers.server");
+        const { getEnabledCountyKeysForUser } = await import("@/lib/county-settings.server");
+        const { resolveCountyKey } = await import("@/lib/county-rules");
 
         // Collect distinct owner user_ids that have properties or chat sessions (bounded)
         const [{ data: propUsers }, { data: chatUsers }] = await Promise.all([
@@ -26,13 +28,18 @@ export const Route = createFileRoute("/api/public/daily-county-refresh")({
 
         const results = [];
         for (const userId of userIds) {
-          const result = await syncDeKalbCountyDataForUser(supabaseAdmin, userId, "scheduled");
-          results.push({
-            userId,
-            status: result.status,
-            imported: result.importedCount,
-            updated: result.updatedCount,
-          });
+          const enabledKeys = await getEnabledCountyKeysForUser(supabaseAdmin, userId);
+          for (const key of enabledKeys) {
+            if (resolveCountyKey(key) !== "dekalb_ga") continue;
+            const result = await syncDeKalbCountyDataForUser(supabaseAdmin, userId, "scheduled");
+            results.push({
+              userId,
+              countyKey: key,
+              status: result.status,
+              imported: result.importedCount,
+              updated: result.updatedCount,
+            });
+          }
         }
 
         return new Response(JSON.stringify({ ok: true, usersSynced: results.length, results }), {

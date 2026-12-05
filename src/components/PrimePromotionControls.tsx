@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,6 +9,10 @@ import {
   saveCountyEvidence,
   savePrimeCriteria,
 } from "@/lib/prime-promotion.functions";
+import {
+  getCountySettingsState,
+  updateCountySetting,
+} from "@/lib/county-settings.functions";
 import {
   evaluatePromotion,
   INITIAL_ELIGIBLE_COUNTIES,
@@ -38,7 +42,13 @@ export function PrimePromotionControls({
   const [busy, setBusy] = useState(false);
   const saveCriteria = useServerFn(savePrimeCriteria);
   const saveEvidence = useServerFn(saveCountyEvidence);
+  const fetchCountySettings = useServerFn(getCountySettingsState);
+  const saveCountySetting = useServerFn(updateCountySetting);
   const queryClient = useQueryClient();
+  const { data: countyState } = useQuery({
+    queryKey: ["county-settings"],
+    queryFn: () => fetchCountySettings(),
+  });
   const parcel = parcels.find((p) => p.id === parcelId);
   const decision = parcel ? evaluatePromotion(parcel, criteria, state.evidence) : null;
   async function run(action: () => Promise<unknown>) {
@@ -233,6 +243,52 @@ export function PrimePromotionControls({
             Save county evidence
           </Button>
         </form>
+      </details>
+      <details className="rounded-md border border-border p-3 text-xs">
+        <summary className="cursor-pointer font-medium text-foreground">
+          Owner county settings ({countyState?.registry.length ?? 0} registered)
+        </summary>
+        <div className="mt-3 space-y-2">
+          {(countyState?.registry ?? []).map((county) => {
+            const setting = countyState?.settings.find((s) => s.county_key === county.county_key);
+            const enabled = setting?.enabled ?? false;
+            const coverage = setting?.coverage_status ?? "unverified";
+            return (
+              <div
+                key={county.county_key}
+                className="flex flex-wrap items-center justify-between gap-2 rounded border border-border px-3 py-2"
+              >
+                <div>
+                  <div className="font-medium text-foreground">{county.label}</div>
+                  <div className="text-muted-foreground">
+                    Coverage: {coverage === "staging_validated" ? "Staging validated" : "Unverified"} · Discovery: Off
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={enabled ? "secondary" : "default"}
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      await saveCountySetting({
+                        data: { county_key: county.county_key, enabled: !enabled },
+                      });
+                      await queryClient.invalidateQueries({ queryKey: ["county-settings"] });
+                    })
+                  }
+                >
+                  {enabled ? "Enabled" : "Disabled"}
+                </Button>
+              </div>
+            );
+          })}
+          {(countyState?.audit.length ?? 0) > 0 && (
+            <p className="text-muted-foreground">
+              Last settings audit: {countyState?.audit[0]?.county_key} ({countyState?.audit[0]?.action})
+            </p>
+          )}
+        </div>
       </details>
     </section>
   );

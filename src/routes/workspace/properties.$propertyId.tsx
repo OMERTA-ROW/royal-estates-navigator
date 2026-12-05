@@ -35,7 +35,7 @@ import {
   resolvePriceStatus,
   type RedemptionStatus,
 } from "@/lib/dekalb";
-import { getCountyRules } from "@/lib/county-rules";
+import { getCountyRules, getCountyRulesOrNull } from "@/lib/county-rules";
 import { getPropertyStreetView } from "@/lib/dekalb-geo.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -153,7 +153,7 @@ function PropertyDetailPage() {
         titleInstrument: property.title_instrument,
       })
     : null;
-  const countyRules = getCountyRules(property?.county);
+  const countyRules = getCountyRulesOrNull(property?.county) ?? getCountyRules("dekalb_ga");
   const allInEstimate = property
     ? computeAllInDeedEstimate({
         askingPrice: effectiveAsking > 0 ? effectiveAsking : null,

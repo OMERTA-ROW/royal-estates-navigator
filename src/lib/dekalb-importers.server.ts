@@ -8,7 +8,7 @@ import {
   type RedemptionStatus,
   type TaxSaleDateStatus,
 } from "@/lib/dekalb";
-import { getCountyRules } from "@/lib/county-rules";
+import { getCountyRules, resolveCountyKey } from "@/lib/county-rules";
 
 export const DRLB_LISTINGS_URL = "https://drlb.org/property-listings";
 export const COUNTY_OWNED_API_URL =
@@ -641,92 +641,68 @@ export async function syncDeKalbCountyDataForUser(
 
   let importedCount = 0;
   let updatedCount = 0;
-
-  for (const { item, report } of allByNorm.values()) {
-    const existing = existingMap.get(item.normalized_parcel_id);
-    if (existing) {
-      const preserveOwnerPrice = existing.price_status === "owner_entered";
-      const pricePatch =
-        !preserveOwnerPrice && item.price_status !== "unverified"
-          ? {
-              asking_price: item.asking_price,
-              ...(item.back_taxes != null ? { back_taxes: item.back_taxes } : {}),
-              price_status: item.price_status,
-              price_source: item.price_source,
-              price_source_url: item.price_source_url,
-              price_retrieved_at: item.price_retrieved_at,
-            }
-          : {};
-      const { error } = await supabase
-        .from("properties")
-        .update({
-          readiness_bucket: item.readiness_bucket,
-          title_instrument: item.title_instrument,
-          acquisition_mode: item.acquisition_mode,
-          redemption_deadline: item.redemption_deadline,
-          tax_sale_date: item.tax_sale_date,
-          tax_sale_date_status: item.tax_sale_date_status,
-          tax_sale_source_url: item.tax_sale_source_url,
-          redemption_status: item.redemption_status,
-          redemption_status_source: item.redemption_status_source,
-          is_post_auction_leftover: item.is_post_auction_leftover,
-          scheduled_for_auction: item.scheduled_for_auction,
-          other_liens_note: item.other_liens_note,
-          ...(item.assessed_value != null ? { assessed_value: item.assessed_value } : {}),
-          ...pricePatch,
-          source_name: item.source_name,
-          source_url: item.source_url,
-          retrieved_at: item.retrieved_at,
-          updated_at: retrievedAt,
-        })
-        .eq("id", existing.id)
-        .eq("user_id", userId);
-      if (!error) {
-        updatedCount += 1;
-        report.updated += 1;
-      }
-    } else {
-      const { error } = await supabase.from("properties").insert({
-        user_id: userId,
-        county: "DeKalb County, GA",
-        parcel_id: item.parcel_id,
-        normalized_parcel_id: item.normalized_parcel_id,
-        address: item.address,
-        city: item.city,
-        state: "GA",
-        zip: item.zip,
-        property_type: item.property_type,
-        acquisition_mode: item.acquisition_mode,
-        readiness_bucket: item.readiness_bucket,
-        title_instrument: item.title_instrument,
-        asking_price: item.asking_price,
-        back_taxes: item.back_taxes,
-        assessed_value: item.assessed_value,
-        price_status: item.price_status,
-        price_source: item.price_source,
-        price_source_url: item.price_source_url,
-        price_retrieved_at: item.price_retrieved_at,
-        redemption_deadline: item.redemption_deadline,
-        tax_sale_date: item.tax_sale_date,
-        tax_sale_date_status: item.tax_sale_date_status,
-        tax_sale_source_url: item.tax_sale_source_url,
-        redemption_status: item.redemption_status,
-        redemption_status_source: item.redemption_status_source,
-        is_post_auction_leftover: item.is_post_auction_leftover,
-        scheduled_for_auction: item.scheduled_for_auction,
-        other_liens_note: item.other_liens_note,
-        source_name: item.source_name,
-        source_url: item.source_url,
-        retrieved_at: item.retrieved_at,
-        verification_status: item.verification_status,
-        notes: item.notes,
-      });
-      if (!error) {
-        importedCount += 1;
-        report.imported += 1;
-      }
-    }
+  const countyKey = resolveCountyKey("DeKalb County, GA");
+  if (!countyKey) {
+    throw new Error("Unsupported county for sync.");
   }
+  const countyRules = getCountyRules(countyKey);
+  const batchItems = Array.from(allByNorm.values()).map(({ item }) => ({
+    county: countyRules.countyLabel,
+    parcel_id: item.parcel_id,
+    normalized_parcel_id: item.normalized_parcel_id,
+    address: item.address,
+    city: item.city,
+    state: countyRules.state,
+    zip: item.zip,
+    property_type: item.property_type,
+    acquisition_mode: item.acquisition_mode,
+    readiness_bucket: item.readiness_bucket,
+    title_instrument: item.title_instrument,
+    asking_price: item.asking_price,
+    back_taxes: item.back_taxes,
+    assessed_value: item.assessed_value,
+    price_status: item.price_status,
+    price_source: item.price_source,
+    price_source_url: item.price_source_url,
+    price_retrieved_at: item.price_retrieved_at,
+    redemption_deadline: item.redemption_deadline,
+    tax_sale_date: item.tax_sale_date,
+    tax_sale_date_status: item.tax_sale_date_status,
+    tax_sale_source_url: item.tax_sale_source_url,
+    redemption_status: item.redemption_status,
+    redemption_status_source: item.redemption_status_source,
+    is_post_auction_leftover: item.is_post_auction_leftover,
+    scheduled_for_auction: item.scheduled_for_auction,
+    other_liens_note: item.other_liens_note,
+    source_name: item.source_name,
+    source_url: item.source_url,
+    retrieved_at: item.retrieved_at,
+    verification_status: item.verification_status,
+    notes: item.notes,
+  }));
+
+  const payloadHash = await sha256Hex(JSON.stringify(batchItems));
+  const idempotencyKey = `${countyKey}:${triggerType}:${payloadHash}`;
+
+  const { data: importResult, error: importError } = await supabase.rpc("apply_parcel_import", {
+    _batch: {
+      user_id: userId,
+      county_key: countyKey,
+      source_key: `dekalb_${triggerType}`,
+      idempotency_key: idempotencyKey,
+      payload_hash: payloadHash,
+      environment: "live",
+      items: batchItems,
+    } as unknown as Json,
+  });
+
+  if (importError) {
+    throw new Error(importError.message);
+  }
+
+  const summary = (importResult ?? {}) as Record<string, unknown>;
+  importedCount = typeof summary["imported_count"] === "number" ? summary["imported_count"] : 0;
+  updatedCount = typeof summary["updated_count"] === "number" ? summary["updated_count"] : 0;
 
   const okCount = sources.filter((s) => s.status === "ok").length;
   const status: "completed" | "partial" | "failed" =
@@ -744,4 +720,12 @@ export async function syncDeKalbCountyDataForUser(
   });
 
   return { status, importedCount, updatedCount, retrievedAt, sources };
+}
+
+async function sha256Hex(input: string): Promise<string> {
+  const data = new TextEncoder().encode(input);
+  const digest = await crypto.subtle.digest("SHA-256", data);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
 }

@@ -212,6 +212,65 @@ export type Database = {
         }
         Relationships: []
       }
+      county_registry: {
+        Row: {
+          active: boolean
+          county_key: string
+          created_at: string
+          label: string
+          state: string
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          county_key: string
+          created_at?: string
+          label: string
+          state: string
+        }
+        Update: {
+          active?: boolean
+          county_key?: string
+          created_at?: string
+          label?: string
+          state?: string
+        }
+        Relationships: []
+      }
+      county_settings_audit: {
+        Row: {
+          action: string
+          actor: string | null
+          county_key: string
+          created_at: string
+          id: string
+          new_value: Json | null
+          old_value: Json | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          actor?: string | null
+          county_key: string
+          created_at?: string
+          id?: string
+          new_value?: Json | null
+          old_value?: Json | null
+          user_id: string
+        }
+        Update: {
+          action?: string
+          actor?: string | null
+          county_key?: string
+          created_at?: string
+          id?: string
+          new_value?: Json | null
+          old_value?: Json | null
+          user_id?: string
+        }
+        Relationships: []
+      }
       county_sync_runs: {
         Row: {
           completed_at: string | null
@@ -287,6 +346,207 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "due_diligence_items_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "properties"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      import_batches: {
+        Row: {
+          county_key: string
+          environment: string
+          finished_at: string | null
+          id: string
+          idempotency_key: string
+          payload_hash: string
+          source_key: string
+          started_at: string
+          status: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          county_key: string
+          environment?: string
+          finished_at?: string | null
+          id?: string
+          idempotency_key: string
+          payload_hash: string
+          source_key: string
+          started_at?: string
+          status?: string
+          user_id: string
+        }
+        Update: {
+          county_key?: string
+          environment?: string
+          finished_at?: string | null
+          id?: string
+          idempotency_key?: string
+          payload_hash?: string
+          source_key?: string
+          started_at?: string
+          status?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "import_batches_county_key_fkey"
+            columns: ["county_key"]
+            isOneToOne: false
+            referencedRelation: "county_registry"
+            referencedColumns: ["county_key"]
+          },
+        ]
+      }
+      import_parcel_review: {
+        Row: {
+          batch_id: string | null
+          county_key: string
+          created_at: string
+          id: string
+          normalized_parcel_id: string
+          raw: NonNullable<Json>
+          reason: string
+          status: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          batch_id?: string | null
+          county_key: string
+          created_at?: string
+          id?: string
+          normalized_parcel_id: string
+          raw?: NonNullable<Json>
+          reason: string
+          status?: string
+          user_id: string
+        }
+        Update: {
+          batch_id?: string | null
+          county_key?: string
+          created_at?: string
+          id?: string
+          normalized_parcel_id?: string
+          raw?: NonNullable<Json>
+          reason?: string
+          status?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "import_parcel_review_batch_id_fkey"
+            columns: ["batch_id"]
+            isOneToOne: false
+            referencedRelation: "import_batches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "import_parcel_review_county_key_fkey"
+            columns: ["county_key"]
+            isOneToOne: false
+            referencedRelation: "county_registry"
+            referencedColumns: ["county_key"]
+          },
+        ]
+      }
+      owner_county_settings: {
+        Row: {
+          county_key: string
+          coverage_status: string
+          discovery_enabled: boolean
+          enabled: boolean
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          county_key: string
+          coverage_status?: string
+          discovery_enabled?: boolean
+          enabled?: boolean
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          county_key?: string
+          coverage_status?: string
+          discovery_enabled?: boolean
+          enabled?: boolean
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "owner_county_settings_county_key_fkey"
+            columns: ["county_key"]
+            isOneToOne: false
+            referencedRelation: "county_registry"
+            referencedColumns: ["county_key"]
+          },
+        ]
+      }
+      parcel_source_observations: {
+        Row: {
+          batch_id: string
+          county_key: string
+          created_at: string
+          id: string
+          normalized_parcel_id: string
+          observation_hash: string
+          property_id: string | null
+          raw: NonNullable<Json>
+          retrieved_at: string
+          source_url: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          batch_id: string
+          county_key: string
+          created_at?: string
+          id?: string
+          normalized_parcel_id: string
+          observation_hash: string
+          property_id?: string | null
+          raw?: NonNullable<Json>
+          retrieved_at: string
+          source_url: string
+          user_id: string
+        }
+        Update: {
+          batch_id?: string
+          county_key?: string
+          created_at?: string
+          id?: string
+          normalized_parcel_id?: string
+          observation_hash?: string
+          property_id?: string | null
+          raw?: NonNullable<Json>
+          retrieved_at?: string
+          source_url?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "parcel_source_observations_batch_id_fkey"
+            columns: ["batch_id"]
+            isOneToOne: false
+            referencedRelation: "import_batches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "parcel_source_observations_county_key_fkey"
+            columns: ["county_key"]
+            isOneToOne: false
+            referencedRelation: "county_registry"
+            referencedColumns: ["county_key"]
+          },
+          {
+            foreignKeyName: "parcel_source_observations_property_id_fkey"
             columns: ["property_id"]
             isOneToOne: false
             referencedRelation: "properties"
@@ -390,6 +650,7 @@ export type Database = {
           city: string
           closing_costs: number | null
           county: string
+          county_key: string | null
           created_at: string
           estimated_rehab: number | null
           geocoded_at: string | null
@@ -436,6 +697,7 @@ export type Database = {
           city?: string
           closing_costs?: number | null
           county?: string
+          county_key?: string | null
           created_at?: string
           estimated_rehab?: number | null
           geocoded_at?: string | null
@@ -481,6 +743,7 @@ export type Database = {
           city?: string
           closing_costs?: number | null
           county?: string
+          county_key?: string | null
           created_at?: string
           estimated_rehab?: number | null
           geocoded_at?: string | null
@@ -722,7 +985,11 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      apply_parcel_import: { Args: { _batch: Json }; Returns: Json }
+      record_staging_validation: {
+        Args: { _batch_id: string; _county_key: string }
+        Returns: Json
+      }
     }
     Enums: {
       [_ in never]: never

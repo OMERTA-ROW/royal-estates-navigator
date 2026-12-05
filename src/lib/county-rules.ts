@@ -108,12 +108,34 @@ export const COUNTY_RULES_REGISTRY: Record<string, CountyAcquisitionRules> = {
   },
 };
 
-export function getCountyRules(county?: string | null): CountyAcquisitionRules {
-  const normalized = (county ?? "").toLowerCase();
-  if (normalized.includes("dekalb")) {
-    return COUNTY_RULES_REGISTRY["dekalb_ga"]!;
+export function resolveCountyKey(county?: string | null): string | null {
+  const raw = (county ?? "").trim().toLowerCase();
+  if (!raw) return null;
+  if (raw in COUNTY_RULES_REGISTRY) return raw;
+  const normalized = raw.replace(/county|georgia|\bga\b/g, "").replace(/[^a-z0-9]/g, "");
+  for (const rule of Object.values(COUNTY_RULES_REGISTRY)) {
+    const ruleNorm = rule.countyLabel
+      .toLowerCase()
+      .replace(/county|georgia|\bga\b/g, "")
+      .replace(/[^a-z0-9]/g, "");
+    if (normalized === ruleNorm || raw === rule.countyKey) {
+      return rule.countyKey;
+    }
   }
-  return COUNTY_RULES_REGISTRY["dekalb_ga"]!;
+  return null;
+}
+
+export function getCountyRulesOrNull(county?: string | null): CountyAcquisitionRules | null {
+  const key = resolveCountyKey(county);
+  return key ? (COUNTY_RULES_REGISTRY[key] ?? null) : null;
+}
+
+export function getCountyRules(county?: string | null): CountyAcquisitionRules {
+  const rules = getCountyRulesOrNull(county);
+  if (!rules) {
+    throw new Error(`Unsupported or unknown county: "${county ?? ""}".`);
+  }
+  return rules;
 }
 
 export function listConfiguredCounties(): CountyAcquisitionRules[] {
